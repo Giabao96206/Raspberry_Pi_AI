@@ -57,7 +57,9 @@ export enum TTSServer {
   llm8850melotts = "llm8850melotts",
   supertonic = "supertonic",
   picovoice = "picovoice",
+  saydi = "saydi",
 }
+
 
 export enum VectorDBServer {
   qdrant = "qdrant",

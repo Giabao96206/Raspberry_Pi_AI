@@ -29,8 +29,8 @@ export const addGeminiVisionTool = (visionTools: LLMTool[]) => {
       },
     },
     func: async (params) => {
-      const { prompt } = params;
-      let imgPath = getLatestShowedImage();
+      const { prompt, imagePath } = params;
+      let imgPath = imagePath || getLatestShowedImage();
       if (!imgPath) {
         return `${ToolReturnTag.Error} No image is found.`;
       }

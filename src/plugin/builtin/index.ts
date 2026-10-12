@@ -5,6 +5,8 @@ import { registerImageGenerationPlugins } from "./image-generation";
 import { registerVisionPlugins } from "./vision";
 import { registerLLMToolsPlugins } from "./llm-tools";
 import { registerMusicToolsPlugins } from "./music-tools";
+import { registerApiMusicToolsPlugin } from "./api-music-tools";
+import { registerRpsToolsPlugin } from "./rps-tools";
 
 export function registerBuiltinPlugins(): void {
   registerASRPlugins();
@@ -14,4 +16,7 @@ export function registerBuiltinPlugins(): void {
   registerVisionPlugins();
   registerLLMToolsPlugins();
   registerMusicToolsPlugins();
+  registerApiMusicToolsPlugin();
+  registerRpsToolsPlugin();
 }
+

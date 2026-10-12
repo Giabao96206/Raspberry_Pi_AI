@@ -162,4 +162,18 @@ export function registerTTSPlugins(): void {
       return { ttsProcessor };
     },
   } as TTSPlugin);
+
+  pluginRegistry.register({
+    name: "saydi",
+    displayName: "Saydi TTS",
+    version: "1.0.0",
+    type: "tts",
+    audioFormat: "wav",
+    description: "Saydi AI Vietnamese text-to-speech (OpenAI-compatible API)",
+    activate: () => {
+      const ttsProcessor = require("../../cloud-api/openai/saydi-tts").default;
+      return { ttsProcessor };
+    },
+  } as TTSPlugin);
 }
+

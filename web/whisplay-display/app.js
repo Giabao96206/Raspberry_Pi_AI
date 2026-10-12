@@ -412,6 +412,7 @@ function applyState(data) {
   }
 
   stopCameraFeed();
+  imageLayer.style.display = "none";
   if (data.image && data.image_revision !== lastImageRevision) {
     lastImageRevision = data.image_revision;
     imageDisplay.src = `/image?rev=${lastImageRevision}`;

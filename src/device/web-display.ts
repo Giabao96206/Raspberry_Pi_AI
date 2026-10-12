@@ -314,9 +314,14 @@ export class WebDisplayServer implements WebAudioBridgeServer {
   private resolveSafeImagePath(imagePath: string): string | null {
     const resolved = path.resolve(imagePath);
     const base = path.resolve(dataDir);
-    if (!resolved.startsWith(base + path.sep) && resolved !== base) {
-      return null;
+    if (resolved.startsWith(base + path.sep) || resolved === base) {
+      return resolved;
     }
-    return resolved;
+    const tmpBase = path.resolve("/tmp");
+    if (resolved.startsWith(tmpBase + path.sep) || resolved === tmpBase) {
+      return resolved;
+    }
+    return null;
   }
 }
+

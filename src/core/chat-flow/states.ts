@@ -260,7 +260,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         ctx.transitionTo("listening");
         return;
       }
-      if (result) {
+      const isNoise = /^(?:\.|…|,|\s|\[.*\]|\(.*\)|\*.*\*)+$/.test((result || "").trim());
+      if (result && result.trim().length > 0 && !isNoise) {
         console.log("Audio recognized result:", result);
         ctx.asrText = result;
         ctx.endAfterAnswer = ctx.shouldEndAfterAnswer(result);
@@ -291,6 +292,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     display({
       status: "answering...",
       RGB: "#00c8a3",
+      camera_mode: false,
+      image: "",
     });
     const currentAnswerId = ctx.answerId;
     if (isImMode) {
@@ -587,6 +590,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     display({
       status: "answering...",
       RGB: "#00c8a3",
+      camera_mode: false,
+      image: "",
       ...(ctx.pendingExternalEmoji ? { emoji: ctx.pendingExternalEmoji } : {}),
     });
     onButtonPressed(() => {
