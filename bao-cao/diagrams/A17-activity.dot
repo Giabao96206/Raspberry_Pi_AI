@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Báo chuẩn bị chụp"]; b [label="Nhận khung ảnh từ daemon"]; c [label="Gửi ảnh cho mô hình thị giác"];
+choice [shape=diamond,label="Ảnh được chụp và đọc\nthành công?"];
+d [label="Đọc kết quả cho người dùng"]; ok [label="Kết quả mô tả gắn với ảnh cụ\nthể, không là phép đo khoảng\ncách."];
+fallback [label="Người dùng đổi góc hoặc ánh\nsáng rồi yêu cầu lần khác."]; fault [label="Lỗi camera hoặc API: trả kết\nquả lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

@@ -1,0 +1,13 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+v [shape=plaintext,label="«actor»\nNgười vận hành"];
+a [shape=plaintext,label="«actor»\nArduino"];
+subgraph cluster_system {label="Vận hành bản đồ"; color="#8cabc4"; c6 [shape=ellipse,label="UC06 · Ghi bản đồ và điểm"];
+c7 [shape=ellipse,label="UC07 · Đi tới điểm"];
+c8 [shape=ellipse,label="UC08 · Dừng"];
+route [shape=ellipse,label="Lập tuyến"];}
+edge [arrowhead=none]; v -> c6; v -> c7; v -> c8; a -> c7 [constraint=false]; a -> c8 [constraint=false]; c7 -> route [style=dashed,arrowhead=vee,label="«include»"];
+}

@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Bắt lỗi ở mã gọi"]; b [label="Tạo kết quả cho ID tương ứng"]; c [label="Đưa về mô hình"];
+choice [shape=diamond,label="Công cụ báo thành công?"];
+d [label="Trình bày trạng thái theo\nkết quả"]; ok [label="Không coi phản hồi công cụ lỗi\nlà thao tác đã hoàn thành."];
+fallback [label="Có thể hỏi lại khi thiếu thông\ntin đầu vào."]; fault [label="Lỗi nhà cung cấp trong lượt\ntiếp nối phải kiểm tra log\nriêng."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

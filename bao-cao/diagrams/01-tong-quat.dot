@@ -1,0 +1,16 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+u [shape=plaintext,label="«actor»\nNgười trò chuyện"];
+v [shape=plaintext,label="«actor»\nNgười vận hành"];
+o [shape=plaintext,label="«actor»\nOpenAI"];
+a [shape=plaintext,label="«actor»\nArduino"];
+subgraph cluster_system {label="Robot hội thoại và điều hướng"; color="#8cabc4"; c1 [shape=ellipse,label="UC01/02 · Hội thoại"];
+c2 [shape=ellipse,label="UC03 · Nhận diện ảnh"];
+c3 [shape=ellipse,label="UC04/05 · Trò chơi và nhạc"];
+c4 [shape=ellipse,label="UC06 · Lập bản đồ"];
+c5 [shape=ellipse,label="UC07/08 · Đi tới đích hoặc dừng"];}
+edge [arrowhead=none]; u -> c1; u -> c2; u -> c3; v -> c4; v -> c5; o -> c1 [constraint=false]; o -> c2 [constraint=false]; a -> c5 [constraint=false];
+}

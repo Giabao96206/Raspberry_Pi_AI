@@ -1,18 +1,18 @@
 import fs from "fs";
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import { ASRServer } from "../../type";
 
 const modelPath = process.env.VOSK_MODEL_PATH || "";
+const voskBinary =
+  process.env.VOSK_TRANSCRIBER_BINARY || "vosk-transcriber";
 const asrServer = (process.env.ASR_SERVER || "").toLowerCase() as ASRServer;
 
 let isVoskInstall = false;
 export const checkVoskInstallation = (): boolean => {
-  // check if vosk-transcriber command is available
-  try {
-    spawn("vosk-transcriber", ["--help"]);
-  } catch (err) {
+  const result = spawnSync(voskBinary, ["--help"], { stdio: "ignore" });
+  if (result.error || result.status !== 0) {
     console.error(
-      "vosk-transcriber command is not available. Please install Vosk and ensure vosk-transcriber is in your PATH."
+      `Vosk transcriber is unavailable at '${voskBinary}'.`,
     );
     return false;
   }
@@ -40,10 +40,17 @@ export const recognizeAudio = async (
     return "";
   }
 
-  const cmd = "vosk-transcriber";
-
   return await new Promise<string>((resolve) => {
-    const child = spawn(cmd, ["--model", modelPath, "--input", audioFilePath]);
+    const child = spawn(voskBinary, [
+      "--model",
+      modelPath,
+      "--input",
+      audioFilePath,
+      "--tasks",
+      "1",
+      "--log-level",
+      "WARNING",
+    ]);
 
     let stdout = "";
     let stderr = "";

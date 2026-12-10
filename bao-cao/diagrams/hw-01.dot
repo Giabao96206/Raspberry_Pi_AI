@@ -1,0 +1,14 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+n0 [label="Người dùng"];
+n1 [label="Máy chủ Node.js"];
+n2 [label="Worker Python"];
+n3 [label="Phần cứng Pi"];
+n4 [label="LLM từ xa"];
+n0 -> n1 [label="Web / nút"];
+n1 -> n2 [label="Yêu cầu cục bộ"];
+n2 -> n3 [label="Driver / bus"];
+n1 -> n4 [label="HTTPS"];}

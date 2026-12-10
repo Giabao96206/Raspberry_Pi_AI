@@ -3,6 +3,8 @@ import path from "path";
 import { spawn, ChildProcessWithoutNullStreams } from "child_process";
 import { getAudioDurationInSeconds } from "get-audio-duration";
 import { webAudioBridge } from "./web-audio-bridge";
+import { fetchMusicLyrics, RemoteMusicTrack } from "../cloud-api/music-api";
+import { lyricAtPosition, ffmpegPosition, TimedLyricLine } from "./music-lyrics";
 
 // Lazy imports to avoid circular dependencies
 const lazyAudio = () => require("./audio") as { releaseAudioPlayer: () => Promise<void>; restoreAudioPlayer: () => void };
@@ -12,6 +14,9 @@ type Track = {
   filePath: string;
   title: string;
   normalizedTitle: string;
+  remote?: boolean;
+  durationMs?: number;
+  lyrics?: TimedLyricLine[];
 };
 
 type MatchResult = {
@@ -111,6 +116,66 @@ class LocalMusicPlayer {
   private progressTimer: ReturnType<typeof setInterval> | null = null;
   private playbackStartTime: number = 0;
   private currentTrackDurationMs: number = 0;
+  private preparationGeneration = 0;
+  private lyricsController?: AbortController;
+  private remotePositionMs = 0;
+  private lastRemoteDisplayAt = 0;
+  private lastLyricText: string | null = null;
+  private lyricTextShown = false;
+
+  beginRemoteSearch(): number {
+    this.lyricsController?.abort();
+    this.pendingTrack = null;
+    return ++this.preparationGeneration;
+  }
+
+  prepareRemoteTrack(track: RemoteMusicTrack, generation: number): boolean {
+    if (generation !== this.preparationGeneration) return false;
+    const pending: Track = {
+      filePath: track.url, title: track.title, normalizedTitle: "",
+      remote: true, durationMs: track.durationMs,
+    };
+    this.pendingTrack = pending;
+    this.pendingContinuous = false;
+    if (track.lyricsUrl) void this.loadLyrics(pending, track.lyricsUrl);
+    return true;
+  }
+
+  private async loadLyrics(track: Track, url: string): Promise<void> {
+    this.lyricsController?.abort();
+    const controller = new AbortController();
+    this.lyricsController = controller;
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const lyrics = await fetchMusicLyrics(url, controller.signal);
+      if (controller.signal.aborted || this.lyricsController !== controller) return;
+      track.lyrics = lyrics;
+      if (this.currentTrack === track && this.isPlaying) this.updateRemotePosition(this.remotePositionMs, true);
+    } catch {
+      // Lyrics are optional: a missing lyric service must never stop the song.
+    } finally {
+      clearTimeout(timeout);
+      if (this.lyricsController === controller) this.lyricsController = undefined;
+    }
+  }
+
+  private updateRemotePosition(positionMs: number, force = false): void {
+    const track = this.currentTrack;
+    if (!track?.remote || !this.isPlaying) return;
+    this.remotePositionMs = positionMs;
+    const line = lyricAtPosition(track.lyrics || [], positionMs);
+    const text = line?.text || track.title;
+    const changed = text !== this.lastLyricText;
+    if (!force && !changed && Date.now() - this.lastRemoteDisplayAt < 250) return;
+    this.lastRemoteDisplayAt = Date.now();
+    this.lastLyricText = text;
+    this.lyricTextShown = Boolean(line);
+    lazyDisplay().display({
+      music_progress: this.currentTrackDurationMs > 0 ? Math.min(1, positionMs / this.currentTrackDurationMs) : 0,
+      music_duration_ms: this.currentTrackDurationMs,
+      ...(changed ? { text, scroll_speed: 0, scroll_sync: undefined } : {}),
+    });
+  }
 
   onTrackChange(callback: ((title: string) => void) | null): void {
     this.trackChangeCallback = callback;
@@ -243,11 +308,19 @@ class LocalMusicPlayer {
     }
     // Clear progress bar from display
     try {
-      lazyDisplay().display({ music_progress: -1, music_duration_ms: 0 });
+      lazyDisplay().display({ music_progress: -1, music_duration_ms: 0,
+        ...(this.lyricTextShown ? { text: "", scroll_sync: undefined } : {}) });
     } catch {}
+    this.lastLyricText = null;
+    this.lyricTextShown = false;
   }
 
   private resetProgressTimer(): void {
+    if (this.currentTrack?.remote) {
+      this.remotePositionMs = 0;
+      this.updateRemotePosition(0, true);
+      return;
+    }
     if (this.progressTimer) {
       clearInterval(this.progressTimer);
       this.progressTimer = null;
@@ -311,29 +384,51 @@ class LocalMusicPlayer {
   }
 
   /**
-   * Spawn mpg123/sox for a track. On abnormal exit (code != 0), retries
+   * Spawn FFmpeg for API streams, mpg123/SoX for local files. On failure, retries
    * the same track up to MAX_PLAYBACK_RETRIES times with a delay.
    * On normal exit, calls onNormalEnd. Stale exits from previous
    * generations are silently ignored.
    */
   private spawnAndPlay(track: Track, gen: number, onNormalEnd: () => void): void {
-    const { command, args } = this.buildPlaybackCommand(track.filePath);
+    const { command, args } = this.buildPlaybackCommand(track.filePath, track.remote);
     const proc = spawn(command, args);
     this.currentProcess = proc;
+    let stderr = "";
+    proc.stderr.setEncoding("utf8");
+    proc.stderr.on("data", (data: string) => { stderr = (stderr + data).slice(-4000); });
+    if (track.remote) {
+      let pending = "";
+      proc.stdout.setEncoding("utf8");
+      proc.stdout.on("data", (data: string) => {
+        if (gen !== this.playbackGeneration || this.currentProcess !== proc) return;
+        pending += data;
+        let end: number;
+        while ((end = pending.indexOf("\n")) >= 0) {
+          const line = pending.slice(0, end).trim();
+          pending = pending.slice(end + 1);
+          const position = ffmpegPosition(line);
+          if (position !== undefined) this.updateRemotePosition(position);
+        }
+      });
+    }
 
     proc.on("error", (err) => {
       console.error(`[Music] Playback spawn error: ${err.message}`);
       if (gen === this.playbackGeneration) {
         this.currentProcess = null;
         this.currentTrack = null;
+        this.isPlaying = false;
+        this.stopProgressTimer();
+        lazyAudio().restoreAudioPlayer();
+        this.playbackEndCallback?.();
       }
     });
 
     proc.on("exit", (code, signal) => {
       if (gen !== this.playbackGeneration) return;
 
-      if (code && code !== 0) {
-        console.error(`[Music] Playback exited with code=${code} signal=${signal}`);
+      if (signal || code !== 0) {
+        console.error(`[Music] Playback failed: code=${code} signal=${signal}${stderr.trim() ? `: ${stderr.trim().slice(-1000)}` : ""}`);
         this.currentProcess = null;
         this.resetProgressTimer();
         if (this.isPlaying && this.playbackRetries < LocalMusicPlayer.MAX_PLAYBACK_RETRIES) {
@@ -360,18 +455,23 @@ class LocalMusicPlayer {
     this.trackChangeCallback?.(track.title);
   }
 
-  private buildPlaybackCommand(filePath: string): { command: string; args: string[] } {
+  private buildPlaybackCommand(filePath: string, remote = false): { command: string; args: string[] } {
     const ext = path.extname(filePath).toLowerCase();
     const alsaDevice = this.alsaOutputDevice || (
       this.soundCardIndex === "whisplaysound"
         ? "playback"
         : `plughw:${this.soundCardIndex},0`
     );
-    if (ext === ".mp3") {
+    if (remote) {
       return {
-        command: "mpg123",
-        args: ["-o", "alsa", "-a", alsaDevice, filePath],
+        command: "ffmpeg",
+        args: ["-nostdin", "-hide_banner", "-loglevel", "warning", "-re",
+          "-rw_timeout", "15000000", "-i", filePath, "-vn",
+          "-progress", "pipe:1", "-nostats", "-f", "alsa", alsaDevice],
       };
+    }
+    if (ext === ".mp3") {
+      return { command: "mpg123", args: ["-o", "alsa", "-a", alsaDevice, filePath] };
     }
     return {
       command: "sox",
@@ -413,7 +513,7 @@ class LocalMusicPlayer {
     this.currentTrack = track;
     this.playbackRetries = 0;
 
-    const durationMs = await this.getTrackDurationMs(track.filePath);
+    const durationMs = track.durationMs ?? await this.getTrackDurationMs(track.filePath);
     if (!this.isPlaying) return;
 
     // Callback when playback ends - continue with next random track
@@ -424,7 +524,7 @@ class LocalMusicPlayer {
       }
     };
 
-    const playedViaWeb = await this.playViaWeb(track.filePath, onEnded);
+    const playedViaWeb = !track.remote && await this.playViaWeb(track.filePath, onEnded);
     if (playedViaWeb) {
       console.log(`[Music] Playing: ${track.title}`);
       this.trackChangeCallback?.(track.title);
@@ -439,14 +539,17 @@ class LocalMusicPlayer {
 
   private async startPlayback(track: Track, continuous: boolean = false): Promise<void> {
     this.stopCurrentProcess();
+    const gen = this.playbackGeneration;
     this.stopProgressTimer();
     this.currentTrack = track;
+    this.remotePositionMs = 0;
+    this.lastRemoteDisplayAt = 0;
     this.isPlaying = true;
     this.continuousPlay = continuous;
     this.playbackRetries = 0;
 
-    const durationMs = await this.getTrackDurationMs(track.filePath);
-    if (!this.isPlaying) return;
+    const durationMs = track.durationMs ?? await this.getTrackDurationMs(track.filePath);
+    if (!this.isPlaying || gen !== this.playbackGeneration) return;
 
     // Callback when playback ends normally
     const onEnded = () => {
@@ -455,11 +558,12 @@ class LocalMusicPlayer {
         void this.playNextRandomTrack();
       } else {
         this.isPlaying = false;
+        lazyAudio().restoreAudioPlayer();
         this.playbackEndCallback?.();
       }
     };
 
-    const playedViaWeb = await this.playViaWeb(track.filePath, onEnded);
+    const playedViaWeb = !track.remote && await this.playViaWeb(track.filePath, onEnded);
     if (playedViaWeb) {
       if (durationMs > 0) this.startProgressTimer(durationMs);
       return;
@@ -469,11 +573,13 @@ class LocalMusicPlayer {
     // Music uses the "dmixed" device (dmix mixer) which can coexist, but
     // releasing first avoids any contention on the underlying hardware.
     await lazyAudio().releaseAudioPlayer();
-    if (!this.isPlaying) return;
+    if (!this.isPlaying || gen !== this.playbackGeneration) return;
 
-    const gen = this.playbackGeneration;
     this.spawnAndPlay(track, gen, onEnded);
-    if (durationMs > 0) this.startProgressTimer(durationMs);
+    if (track.remote) {
+      this.currentTrackDurationMs = durationMs;
+      this.updateRemotePosition(0, true);
+    } else if (durationMs > 0) this.startProgressTimer(durationMs);
   }
 
   async playByQuery(query: string, continuous: boolean = false): Promise<{
@@ -607,6 +713,9 @@ class LocalMusicPlayer {
   }
 
   stop(): void {
+    this.lyricsController?.abort();
+    this.lyricsController = undefined;
+    this.preparationGeneration++;
     this.isPlaying = false;
     this.pendingTrack = null;
     this.stopProgressTimer();
@@ -686,3 +795,8 @@ export const onMusicTrackChange = (callback: ((title: string) => void) | null): 
 export const onMusicPlaybackEnd = (callback: (() => void) | null): void => {
   localMusicPlayerInstance?.onPlaybackEnd(callback);
 };
+
+// Native music playback must not survive chatbot shutdown.
+process.once("SIGINT", stopMusicPlayback);
+process.once("SIGTERM", stopMusicPlayback);
+process.once("exit", stopMusicPlayback);

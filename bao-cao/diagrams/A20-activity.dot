@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Model gọi startRobotMapping"]; b [label="Node gửi lệnh worker"]; c [label="Worker chuyển chế độ và đọc\ncảm biến"];
+choice [shape=diamond,label="Worker xác nhận vào chế\nđộ mapping?"];
+d [label="Web hiển thị kết quả"]; ok [label="Bản đồ cập nhật theo trạng thái\nworker."];
+fallback [label="Thử với mô phỏng và tắt động\ncơ."]; fault [label="Không liên lạc được worker:\nkhông khẳng định đã lập bản đồ."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

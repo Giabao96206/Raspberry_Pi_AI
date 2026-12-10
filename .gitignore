@@ -19,3 +19,12 @@ docker/volume
 .DS_Store
 __pycache__
 .env.backups
+
+# Local Python environments, runtime sessions and backups
+.venv*/
+*.ses
+*.backup
+# Credentials must remain local; templates are tracked separately
+.env.*.local
+gmail-client.json
+gmail-token.json

@@ -5,6 +5,19 @@ const NOT_CONFIGURED_MSG = "TTS service is not configured. Please set TTS_SERVER
 
 export function registerTTSPlugins(): void {
   pluginRegistry.register({
+    name: "http",
+    displayName: "HTTP WAV TTS",
+    version: "1.0.0",
+    type: "tts",
+    audioFormat: "wav",
+    description: "POST text to TTS_LINK and play the returned WAV",
+    activate: (ctx) => {
+      const { createHttpTTS } = require("../../cloud-api/http/http-tts");
+      return { ttsProcessor: createHttpTTS(ctx.env) };
+    },
+  } as TTSPlugin);
+
+  pluginRegistry.register({
     name: "test",
     displayName: "Test TTS (Not Configured)",
     version: "1.0.0",
@@ -165,15 +178,14 @@ export function registerTTSPlugins(): void {
 
   pluginRegistry.register({
     name: "saydi",
-    displayName: "Saydi TTS",
-    version: "1.0.0",
+    displayName: "Binary HTTP TTS",
+    version: "2.0.0",
     type: "tts",
-    audioFormat: "wav",
-    description: "Saydi AI Vietnamese text-to-speech (OpenAI-compatible API)",
+    audioFormat: "mp3",
+    description: "Vietnamese text-to-speech from a JSON POST API returning binary audio",
     activate: () => {
       const ttsProcessor = require("../../cloud-api/openai/saydi-tts").default;
       return { ttsProcessor };
     },
   } as TTSPlugin);
 }
-

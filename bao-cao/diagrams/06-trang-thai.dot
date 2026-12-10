@@ -1,0 +1,11 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+rankdir=LR; start [shape=point]; idle [label="sleep\nChờ"]; wake [label="wake_listening\nThu theo phiên"];
+manual [label="listening\nThu bằng nút"]; asr [label="asr\nNhận dạng"]; answer [label="answer\nTạo và phát phản hồi"];
+start -> idle; idle -> wake [label="Khớp câu gọi"]; idle -> manual [label="Nhấn nút"];
+wake -> asr [label="Xong thu"]; manual -> asr [label="Nhả nút"]; asr -> answer [label="Có văn bản"];
+answer -> wake [label="Còn phiên"]; answer -> idle [label="Đóng phiên"]; asr -> idle [label="Hết phiên / trống"];
+}

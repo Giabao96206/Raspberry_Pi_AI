@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Gom nội dung phản hồi"]; b [label="Đưa văn bản vào backend TTS"]; c [label="Nhận âm thanh"];
+choice [shape=diamond,label="Dịch vụ có trả dữ liệu\nâm thanh?"];
+d [label="Phát âm thanh và cập nhật\ngiao diện"]; ok [label="Âm thanh chỉ được phát khi có\ndữ liệu hợp lệ."];
+fallback [label="Nếu bật cấu hình khác, phương\nthức xử lý có thể thay đổi."]; fault [label="Cổng TTS, model hoặc loa có\nlỗi: ghi kết quả theo tình\ntrạng thật."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

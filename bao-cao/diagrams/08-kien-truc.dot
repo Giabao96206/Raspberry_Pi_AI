@@ -1,0 +1,16 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+rankdir=LR;
+web [label="Trình duyệt"]; backend [label="Node.js / TypeScript\nKoa + điều phối hội thoại"];
+cloud [label="OpenAI\nHội thoại / phân tích ảnh"]; speech [label="ASR Sherpa-ONNX\nTTS Piper"];
+nav [label="Worker điều hướng\nPython + NanoDet"]; map [shape=cylinder,label="Bản đồ JSON\nvà ảnh JPEG"];
+cam [label="Camera dùng chung"]; sensor [label="MPU6050 + VL53L0X"]; oled [label="Worker OLED"];
+arduino [label="Arduino"]; web -> backend [label="HTTP / WebSocket",dir=both];
+backend -> cloud [label="HTTPS",dir=both]; backend -> speech [label="Cục bộ",dir=both];
+backend -> nav [label="JSON theo dòng",dir=both]; backend -> cam; backend -> oled;
+nav -> sensor [label="I²C"]; nav -> cam [label="Khung ảnh"]; nav -> map;
+nav -> arduino [label="RFCOMM"];
+}

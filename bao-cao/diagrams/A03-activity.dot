@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Gửi sự kiện nhấn"]; b [label="Bắt đầu thu thủ công"]; c [label="Dừng khi nhả"];
+choice [shape=diamond,label="Thời gian giữ đủ cho\nmột lượt nói?"];
+d [label="Chuyển bản thu đến ASR"]; ok [label="Một lượt ASR chỉ bắt đầu sau\nkhi có kết quả ghi hợp lệ."];
+fallback [label="Nút vật lý đi qua cùng máy\ntrạng thái."]; fault [label="Nhả quá nhanh: hủy lượt và quay\nvề chờ."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

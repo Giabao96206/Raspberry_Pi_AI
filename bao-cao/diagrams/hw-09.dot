@@ -1,0 +1,14 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+n0 [label="Nguồn"];
+n1 [label="Khối Pi"];
+n2 [label="Tầng công suất"];
+n3 [label="Arduino"];
+n4 [label="Bánh xe"];
+n0 -> n1 [label="Nhánh cấp điện"];
+n0 -> n2 [label="Nhánh động cơ"];
+n3 -> n2 [label="Tín hiệu điều\nkhiển"];
+n2 -> n4 [label="Chuyển động"];}

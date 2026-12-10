@@ -1,9 +1,10 @@
+import { waitForWakeMicrophone } from "../device/vietnamese-wakeword";
 import {
   getCurrentTimeTag,
   getRecordFileDurationMs,
   splitSentences,
 } from "./../utils/index";
-import { display } from "../device/display";
+import { display, onTextInput } from "../device/display";
 import { recognizeAudio, ttsProcessor } from "../cloud-api/server";
 import { isImMode } from "../cloud-api/llm";
 import { DEFAULT_EMOJI, extractEmojis } from "../utils";
@@ -17,9 +18,11 @@ import {
 } from "../device/im-bridge";
 import { FlowStateMachine } from "./chat-flow/stateMachine";
 import { flowStates } from "./chat-flow/states";
+import { submitTextInput } from "./chat-flow/text-input";
 import { ChatFlowContext, FlowName } from "./chat-flow/types";
 import { playWakeupChime } from "../device/audio";
 import { stopMusicPlayback, isMusicPlaying } from "../device/music-player";
+import { startReminders } from "../config/reminders";
 import type { Status } from "../device/display";
 
 dotEnv.config();
@@ -40,9 +43,9 @@ class ChatFlow implements ChatFlowContext {
   wakeSessionStartAt: number = 0;
   wakeSessionLastSpeechAt: number = 0;
   wakeSessionIdleTimeoutMs: number =
-    parseInt(process.env.WAKE_WORD_IDLE_TIMEOUT_SEC || "60") * 1000;
+    parseInt(process.env.WAKE_WORD_IDLE_TIMEOUT_SEC || "20") * 1000;
   wakeRecordMaxSec: number = parseInt(
-    process.env.WAKE_WORD_RECORD_MAX_SEC || "60",
+    process.env.WAKE_WORD_RECORD_MAX_SEC || "8",
   );
   wakeEndKeywords: string[] = (process.env.WAKE_WORD_END_KEYWORDS || "byebye,goodbye,stop,byebye").toLowerCase()
     .split(",")
@@ -53,6 +56,8 @@ class ChatFlow implements ChatFlowContext {
   pendingExternalReply: string = "";
   pendingExternalEmoji: string = "";
   pendingExternalImageUrl: string = "";
+  pendingExternalChime = false;
+  lastUserRequest?: { text: string; at: number };
   pendingApprovalRequest: WhisplayIMApprovalRequest | null = null;
   currentExternalEmoji: string = "";
   stateMachine: FlowStateMachine;
@@ -78,24 +83,10 @@ class ChatFlow implements ChatFlowContext {
     console.log(`[${getCurrentTimeTag()}] ChatBot started.`);
     this.recordingsDir = recordingsDir;
     this.stateMachine = new FlowStateMachine(this, flowStates);
+    onTextInput((text) => submitTextInput(this, text));
     this.streamResponser = new StreamResponser(
       ttsProcessor,
-      (sentences: string[]) => {
-        if (!this.isAnswerFlow()) return;
-        const fullText = sentences.join(" ");
-        let emoji = DEFAULT_EMOJI;
-        if (this.currentFlowName === "external_answer") {
-          emoji = this.currentExternalEmoji || extractEmojis(fullText) || emoji;
-        } else {
-          emoji = extractEmojis(fullText) || emoji;
-        }
-        display({
-          status: "answering",
-          emoji,
-          RGB: "#0000ff",
-          scroll_speed: 3,
-        });
-      },
+      undefined,
       (text: string) => {
         if (!this.isAnswerFlow()) return;
         if (!this.answerDisplayText) {
@@ -117,17 +108,33 @@ class ChatFlow implements ChatFlowContext {
       this.enableCamera = true;
     }
 
+    const stopAutoListening = () => {
+      this.autoListeningStopped = true;
+      clearTimeout(this.autoListenTimer);
+    };
+    process.once("SIGINT", stopAutoListening);
+    process.once("SIGTERM", stopAutoListening);
     this.transitionTo("sleep");
+    startReminders(() => ["sleep", "music", "image"].includes(this.currentFlowName), (text) => {
+      this.pendingExternalReply = text;
+      this.pendingExternalEmoji = "⏰";
+      this.pendingExternalImageUrl = "";
+      this.pendingExternalChime = true;
+      this.transitionTo("external_answer");
+    });
 
     const wakeEnabled = (process.env.WAKE_WORD_ENABLED || "").toLowerCase();
     if (wakeEnabled === "true") {
       this.wakeWordListener = new WakeWordListener();
       this.wakeWordListener.on("wake", () => {
-        if (this.currentFlowName === "sleep") {
+        if (this.currentFlowName === "sleep" || this.currentFlowName === "image") {
           this.startWakeSession();
         }
       });
       this.wakeWordListener.start();
+      this.wakeWordListener.setListening(this.currentFlowName === "sleep" || this.currentFlowName === "image");
+      process.once("SIGINT", () => this.wakeWordListener?.stop());
+      process.once("SIGTERM", () => this.wakeWordListener?.stop());
     }
 
     if (isImMode) {
@@ -138,6 +145,7 @@ class ChatFlow implements ChatFlowContext {
           this.pendingExternalReply = payload.reply;
           this.pendingExternalEmoji = payload.emoji || "";
           this.pendingExternalImageUrl = payload.imagePath || "";
+          this.pendingExternalChime = false;
           this.transitionTo("external_answer");
         },
       );
@@ -147,8 +155,6 @@ class ChatFlow implements ChatFlowContext {
           const statusText = payload.tool
             ? `[${payload.tool}] ${payload.text || ""}`
             : payload.text || "";
-          const textInputEnabled =
-            payload.status === "idle" && this.currentFlowName === "sleep";
           const statusMap: Record<string, Partial<Status>> = {
             thinking: {
               status: "Thinking",
@@ -156,7 +162,7 @@ class ChatFlow implements ChatFlowContext {
               text: statusText,
               RGB: "#ff6800",
               scroll_speed: 6,
-              text_input_enabled: false,
+              text_input_enabled: true,
             },
             tool_calling: {
               status: "Tool calling",
@@ -164,19 +170,19 @@ class ChatFlow implements ChatFlowContext {
               text: statusText,
               RGB: "#ff6800",
               scroll_speed: 4,
-              text_input_enabled: false,
+              text_input_enabled: true,
             },
             answering: {
               status: "answering...",
               emoji: payload.emoji || "💬",
               RGB: "#00c8a3",
-              text_input_enabled: false,
+              text_input_enabled: true,
             },
             idle: {
               status: "idle",
               emoji: payload.emoji || "😊",
               RGB: "#000055",
-              text_input_enabled: textInputEnabled,
+              text_input_enabled: true,
             },
           };
           const displayPayload = statusMap[payload.status] || {
@@ -184,7 +190,7 @@ class ChatFlow implements ChatFlowContext {
             emoji: payload.emoji || "🤖",
             text: statusText,
             RGB: "#ff6800",
-            text_input_enabled: false,
+            text_input_enabled: true,
           };
           display(displayPayload);
         },
@@ -232,13 +238,24 @@ class ChatFlow implements ChatFlowContext {
     this.partialThinking = remaining;
   };
 
+  private autoListenTimer: NodeJS.Timeout | undefined;
+  private autoListeningStopped = false;
+
   transitionTo = (flowName: FlowName): void => {
-    if (flowName !== "music" && isMusicPlaying()) {
+    clearTimeout(this.autoListenTimer);
+    this.wakeWordListener?.setListening(flowName === "sleep" || flowName === "image");
+    if (flowName !== "music" && (isMusicPlaying() || flowName === "listening" || flowName === "wake_listening")) {
       stopMusicPlayback();
     }
     console.log(`[${getCurrentTimeTag()}] switch to:`, flowName);
     this.stateMachine.transitionTo(flowName);
-    display({ text_input_enabled: flowName === "sleep" });
+    display({ text_input_enabled: true });
+    if (!this.autoListeningStopped && (flowName === "sleep" || flowName === "image") &&
+        process.env.AUTO_LISTENING === "true" && process.env.WAKE_WORD_ENABLED !== "true") {
+      this.autoListenTimer = setTimeout(() => {
+        if (this.currentFlowName === flowName) this.transitionTo("wake_listening");
+      }, 1000);
+    }
   };
 
   isAnswerFlow = (): boolean => {
@@ -306,6 +323,11 @@ class ChatFlow implements ChatFlowContext {
       this.lastAnswerDisplayAt = Date.now();
       display({
         status: "answering",
+        ...(this.answerDisplayText ? {
+          emoji: (this.currentFlowName === "external_answer" && this.currentExternalEmoji) ||
+            extractEmojis(this.answerDisplayText) || DEFAULT_EMOJI,
+          RGB: "#0000ff",
+        } : {}),
         text: this.composeAnswerDisplayText(),
         tool_placeholders: this.getToolPlaceholders(),
         scroll_speed: 3,
@@ -322,7 +344,7 @@ class ChatFlow implements ChatFlowContext {
     if (this.answerDisplayTimer) {
       return;
     }
-    this.answerDisplayTimer = setTimeout(render, 80);
+    this.answerDisplayTimer = setTimeout(render, Math.max(0, 80 - (Date.now() - this.lastAnswerDisplayAt)));
   };
 
   updateAnswerDisplayText = (text: string): void => {
@@ -432,6 +454,8 @@ class ChatFlow implements ChatFlowContext {
   };
 
   streamExternalReply = async (text: string, emoji?: string): Promise<void> => {
+    const answerId = this.answerId;
+    const isCurrent = () => this.currentFlowName === "external_answer" && this.answerId === answerId;
     if (!text) {
       this.streamResponser.endPartial();
       return;
@@ -449,11 +473,12 @@ class ChatFlow implements ChatFlowContext {
       parts.push(remaining);
     }
     for (const part of parts) {
+      if (!isCurrent()) return;
       this.streamResponser.partial(part);
       this.updateAnswerDisplayText(`${this.answerDisplayText}${part}`);
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
-    this.streamResponser.endPartial();
+    if (isCurrent()) this.streamResponser.endPartial();
   };
 
   startWakeSession = (): void => {
@@ -461,8 +486,17 @@ class ChatFlow implements ChatFlowContext {
     this.wakeSessionStartAt = Date.now();
     this.wakeSessionLastSpeechAt = this.wakeSessionStartAt;
     this.endAfterAnswer = false;
-    playWakeupChime();
-    this.transitionTo("wake_listening");
+    const answerId = this.answerId;
+    const idleFlow = this.currentFlowName;
+    this.wakeWordListener?.setListening(false);
+    // Do not feed the robot's own chime into VAD; a button/text interruption wins.
+    const isCurrent = () => this.currentFlowName === idleFlow && this.answerId === answerId &&
+      this.wakeSessionActive && !this.autoListeningStopped;
+    void waitForWakeMicrophone().then(async () => {
+      if (!isCurrent()) return;
+      await playWakeupChime();
+      if (isCurrent()) this.transitionTo("wake_listening");
+    });
   };
 
   endWakeSession = (): void => {

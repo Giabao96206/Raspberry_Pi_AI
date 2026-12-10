@@ -7,6 +7,8 @@ import { registerLLMToolsPlugins } from "./llm-tools";
 import { registerMusicToolsPlugins } from "./music-tools";
 import { registerApiMusicToolsPlugin } from "./api-music-tools";
 import { registerRpsToolsPlugin } from "./rps-tools";
+import { registerObjectDetectionToolsPlugin } from "./object-detection-tools";
+import { registerRobotNavigationToolsPlugin } from "./robot-navigation-tools";
 
 export function registerBuiltinPlugins(): void {
   registerASRPlugins();
@@ -18,5 +20,6 @@ export function registerBuiltinPlugins(): void {
   registerMusicToolsPlugins();
   registerApiMusicToolsPlugin();
   registerRpsToolsPlugin();
+  registerObjectDetectionToolsPlugin();
+  registerRobotNavigationToolsPlugin();
 }
-

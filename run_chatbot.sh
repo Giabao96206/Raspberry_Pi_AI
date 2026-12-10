@@ -26,21 +26,39 @@ export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 
 # Find the unified Whisplay sound card first; keep legacy names as fallback.
+# Audio device configuration
+# For custom hardware such as INMP441 + Bluetooth speaker,
+# respect ALSA_INPUT_DEVICE / ALSA_OUTPUT_DEVICE from .env
+# instead of auto-detecting a Whisplay sound card.
+# Audio device configuration
+# For custom hardware such as INMP441 + Bluetooth speaker,
+# respect ALSA_INPUT_DEVICE / ALSA_OUTPUT_DEVICE from .env
+# instead of auto-detecting a Whisplay sound card.
+
 card_index=""
 card_name=""
 audio_supported=false
-if [ "$is_linux" = true ] && [ -r "/proc/asound/cards" ] && command -v amixer >/dev/null 2>&1; then
-  card_info=$(awk '/whisplaysound|wm8960soundcard|es8389soundcard/ {print $1 " " $2; exit}' /proc/asound/cards)
-  if [ -n "$card_info" ]; then
-    card_index=$(echo "$card_info" | awk '{print $1}')
-    card_name=$(echo "$card_info" | awk '{print $2}' | tr -d '[]:')
-    audio_supported=true
-    echo "Using sound card: ${card_name:-unknown} (index ${card_index})"
+
+if [ "$is_linux" = true ]; then
+  if [ -n "${ALSA_INPUT_DEVICE:-}" ] || [ -n "${ALSA_OUTPUT_DEVICE:-}" ]; then
+    echo "Using explicit ALSA devices:"
+    echo "  Input : ${ALSA_INPUT_DEVICE:-default}"
+    echo "  Output: ${ALSA_OUTPUT_DEVICE:-default}"
   else
-    echo "Whisplay sound card not found; using default audio devices."
+    # Find the unified Whisplay sound card
+    if [ -r "/proc/asound/cards" ] && command -v amixer >/dev/null 2>&1; then
+      card_info=$(awk '/whisplaysound|wm8960soundcard|es8389soundcard/ {print $1 " " $2; exit}' /proc/asound/cards)
+
+      if [ -n "$card_info" ]; then
+        card_index=$(echo "$card_info" | awk '{print $1}')
+        card_name=$(echo "$card_info" | awk '{print $2}' | tr -d '[]:')
+        audio_supported=true
+        echo "Using sound card: ${card_name:-unknown} (index ${card_index})"
+      else
+        echo "Whisplay sound card not found; using default audio devices."
+      fi
+    fi
   fi
-else
-  echo "Audio setup skipped for OS: $os_name"
 fi
 
 # Output current environment information (for debugging)
@@ -121,6 +139,9 @@ else
   exit 1
 fi
 
+# Fail before starting hardware workers when another bot owns the web port.
+node scripts/check-chatbot-port.js || exit 1
+
 # Adjust initial volume (Linux only). INITIAL_VOLUME_PERCENT is the percentage
 # users see in alsamixer. The unified driver exposes a 0-100 speaker control;
 # legacy WM8960 accepts percentages through amixer set Speaker.
@@ -164,7 +185,16 @@ else
   use_npm=false
 fi
 
-if [ -f "dist/index.js" ] && command -v node >/dev/null 2>&1; then
+if [ ! -s "dist/index.js" ]; then
+  echo "Compiled application is missing or empty; rebuilding..."
+  if [ "$use_npm" = true ]; then
+    npm run build || exit 1
+  else
+    yarn build || exit 1
+  fi
+fi
+
+if [ -s "dist/index.js" ] && command -v node >/dev/null 2>&1; then
   echo "Starting compiled application directly..."
   if [ -n "$card_index" ]; then
     SOUND_CARD_INDEX=$card_index node dist/index.js

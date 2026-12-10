@@ -5,9 +5,15 @@ import { Socket } from "net";
 import Koa from "koa";
 import Router from "@koa/router";
 import serve from "koa-static";
+import bodyParser from "koa-bodyparser";
 import { WebSocketServer, WebSocket, RawData } from "ws";
-import { dataDir, cameraFeedDir } from "../utils/dir";
+import {
+  dataDir,
+  cameraFeedDir,
+  robotKeyframesDir,
+} from "../utils/dir";
 import { getImageMimeType } from "../utils/image";
+import { robotNavigationService } from "./robot-navigation";
 import {
   webAudioBridge,
   FRAME_AUDIO_CHUNK,
@@ -16,6 +22,7 @@ import {
   type WebAudioBridgeServer,
 } from "./web-audio-bridge";
 import type { Status } from "./display";
+import { createWebAuth } from "./web-auth";
 
 type ButtonHandler = () => void;
 
@@ -51,17 +58,25 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     this.onButtonRelease = options.onButtonRelease;
     this.onTextInput = options.onTextInput || (() => {});
     this.app = new Koa();
+    const password = process.env.WHISPLAY_WEB_PASSWORD;
+    const auth = password ? createWebAuth(password) : undefined;
+    if (auth) this.app.use(auth.middleware);
     this.router = new Router();
     this.cameraFramePath = this.resolveCameraFramePath();
 
     const staticRoot = this.resolveWebRoot();
     this.registerRoutes(staticRoot);
+    this.app.use(bodyParser({ jsonLimit: "128kb" }));
     this.app.use(this.router.routes());
     this.app.use(this.router.allowedMethods());
     this.app.use(serve(staticRoot));
 
     this.server = http.createServer(this.app.callback());
-    this.wsServer = new WebSocketServer({ server: this.server, path: "/ws" });
+    this.wsServer = new WebSocketServer({
+      server: this.server,
+      path: "/ws",
+      ...(auth ? { verifyClient: ({ req }: { req: http.IncomingMessage }) => auth.canUpgrade(req) } : {}),
+    });
     this.wsServer.on("connection", (socket) => {
       this.wsClients.add(socket);
       if (this.currentStatus) {
@@ -93,6 +108,9 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       this.imageRevision += 1;
     }
     this.currentStatus = { ...status };
+    this.cameraFramePath = this.resolveCameraFramePath(
+      this.currentStatus.camera_frame_path,
+    );
     const nextCameraMode = this.currentStatus.camera_mode;
     if (!prevCameraMode && nextCameraMode) {
       if (webAudioBridge.isCameraEnabled()) {
@@ -178,6 +196,96 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       }
       ctx.type = getImageMimeType(this.cameraFramePath);
       ctx.body = fs.createReadStream(this.cameraFramePath);
+    });
+
+    this.router.get("/api/robot/live-camera", async (ctx) => {
+      ctx.set("Cache-Control", "no-store");
+      const framePath = path.join(cameraFeedDir, "web_live.jpg");
+      try {
+        const frame = await fs.promises.stat(framePath);
+        if (!frame.isFile() || frame.size === 0 || Date.now() - frame.mtimeMs > 2500) {
+          ctx.status = 503;
+          return;
+        }
+        ctx.type = "image/jpeg";
+        ctx.body = await fs.promises.readFile(framePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        ctx.status = 503;
+      }
+    });
+
+    this.router.get("/api/robot/state", async (ctx) => {
+      ctx.set("Cache-Control", "no-store");
+      try {
+        const [status, map] = await Promise.all([
+          robotNavigationService.getStatus(),
+          robotNavigationService.getMap(),
+        ]);
+        ctx.body = { ok: true, status, map };
+      } catch (error: any) {
+        ctx.status = 503;
+        ctx.body = { ok: false, error: error?.message || String(error) };
+      }
+    });
+
+    this.router.post("/api/robot/command", async (ctx) => {
+      ctx.set("Cache-Control", "no-store");
+      const body = (ctx.request as any).body || {};
+      const command = String(body.command || "");
+      try {
+        let result: any;
+        switch (command) {
+          case "start_mapping":
+            result = await robotNavigationService.startMapping(
+              body.reset === true,
+              body.autonomous !== false,
+            );
+            break;
+          case "stop":
+            result = await robotNavigationService.stop();
+            break;
+          case "save_location":
+            result = await robotNavigationService.saveLocation(
+              String(body.name || ""),
+            );
+            break;
+          case "go_to":
+            result = await robotNavigationService.goTo(
+              String(body.destination || ""),
+            );
+            break;
+          case "clear_map":
+            result = await robotNavigationService.clearMap();
+            break;
+          default:
+            ctx.status = 400;
+            ctx.body = { ok: false, error: "Unknown robot command" };
+            return;
+        }
+        ctx.body = { ok: true, result };
+      } catch (error: any) {
+        ctx.status = 400;
+        ctx.body = { ok: false, error: error?.message || String(error) };
+      }
+    });
+
+    this.router.get("/api/robot/keyframes/:filename", (ctx) => {
+      const filename = path.basename(String(ctx.params.filename || ""));
+      if (!/^[A-Za-z0-9_-]+\.jpe?g$/i.test(filename)) {
+        ctx.status = 400;
+        ctx.body = "Invalid keyframe name";
+        return;
+      }
+      const filePath = path.join(robotKeyframesDir, filename);
+      if (!fs.existsSync(filePath)) {
+        ctx.status = 404;
+        ctx.body = "Keyframe not found";
+        return;
+      }
+      ctx.set("Cache-Control", "no-store");
+      ctx.type = "image/jpeg";
+      ctx.body = fs.createReadStream(filePath);
     });
 
   }
@@ -287,8 +395,10 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     }
   }
 
-  private resolveCameraFramePath(): string | null {
-    const candidate = path.resolve(cameraFeedDir, "web_live.jpg");
+  private resolveCameraFramePath(requestedPath?: string): string | null {
+    const candidate = requestedPath
+      ? path.resolve(requestedPath)
+      : path.resolve(cameraFeedDir, "web_live.jpg");
     // Camera frames are produced by the Python camera module (camera.py/CameraThread)
     // and consumed here by web-display. This avoids direct camera device ownership in web-display.
     const safe = this.resolveSafeImagePath(candidate);
@@ -311,7 +421,7 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     });
   }
 
-  private resolveSafeImagePath(imagePath: string): string | null {
+    private resolveSafeImagePath(imagePath: string): string | null {
     const resolved = path.resolve(imagePath);
     const base = path.resolve(dataDir);
     if (resolved.startsWith(base + path.sep) || resolved === base) {
@@ -324,4 +434,3 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     return null;
   }
 }
-

@@ -80,6 +80,7 @@ current_music_duration_ms = None
 current_approval_mode = False
 camera_mode = False
 camera_capture_image_path = ""
+camera_live_frame_path = ""
 camera_thread = None
 render_thread = None
 clients = {}
@@ -724,7 +725,14 @@ def update_display_data(status=None, emoji=None, text=None,
             and len(incoming_text) < len(previous_text)
             and previous_text.startswith(incoming_text)
         )
-        if same_transaction and regressive_update:
+        if (status or current_status or "").lower() == "music":
+            current_scroll_top = 0
+            current_scroll_sync_char_end = None
+            current_scroll_sync_duration_ms = None
+            current_scroll_sync_target_top = None
+            current_scroll_sync_speed = None
+            TextUtils.clean_line_image_cache()
+        elif same_transaction and regressive_update:
             next_text = previous_text
         elif (
             transaction_id is not None
@@ -873,7 +881,8 @@ def on_app_exit_requested():
     threading.Thread(target=_delayed_exit, daemon=True).start()
 
 def handle_client(client_socket, addr, whisplay):
-    global camera_capture_image_path, camera_mode, camera_thread, render_thread
+    global camera_capture_image_path, camera_live_frame_path
+    global camera_mode, camera_thread, render_thread
     print(f"[Socket] Client {addr} connected")
     clients[addr] = client_socket
     try:
@@ -916,6 +925,7 @@ def handle_client(client_socket, addr, whisplay):
                     music_duration_ms = content.get("music_duration_ms", None)
                     approval_mode = content.get("approval_mode", None)
                     capture_image_path = content.get("capture_image_path", None)
+                    set_camera_frame_path = content.get("camera_frame_path", None)
                     trigger_camera_capture = content.get("camera_capture", None)
                     # boolean to enable camera mode
                     set_camera_mode = content.get("camera_mode", None)
@@ -934,12 +944,19 @@ def handle_client(client_socket, addr, whisplay):
                         
                     if capture_image_path is not None:
                         camera_capture_image_path = capture_image_path
+
+                    if set_camera_frame_path is not None:
+                        camera_live_frame_path = set_camera_frame_path
                     
                     if set_camera_mode is not None:
                         if set_camera_mode:
                             print("[Camera] Entering camera mode...")
                             camera_mode = True
-                            camera_thread = CameraThread(whisplay, camera_capture_image_path)
+                            camera_thread = CameraThread(
+                                whisplay,
+                                camera_capture_image_path,
+                                camera_live_frame_path or None,
+                            )
                             camera_thread.start()
                         else:
                             print("[Camera] Exiting camera mode...")

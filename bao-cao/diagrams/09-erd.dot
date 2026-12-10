@@ -1,0 +1,13 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+node [shape=record]; map [label="{BẢN ĐỒ|version\lcreated_at\lupdated_at\l}"];
+point [label="{ĐIỂM|id · định danh\lname · x · y · z · yaw\ldistance_mm · simulated\lkeyframe · created_at\l}"];
+edge_item [label="{CẠNH|id · định danh\lfrom · to → Điểm.id\ldistance · created_at\l}"];
+frame [label="{ẢNH MỐC|Tên tệp JPEG\l}"];
+map -> point [label="1 : 0..n"]; map -> edge_item [label="1 : 0..n"];
+edge_item -> point [label="from → 1"]; edge_item -> point [label="to → 1"];
+point -> frame [label="1 : 0..1"];
+}

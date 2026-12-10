@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Lấy tên từ tool call"]; b [label="Chuyển yêu cầu save_location"]; c [label="Lưu hay cập nhật vị trí\ntương ứng"];
+choice [shape=diamond,label="Có tên và worker sẵn\nsàng?"];
+d [label="Xem danh sách điểm"]; ok [label="Tên và vị trí lưu được kiểm tra\nqua API map."];
+fallback [label="Có thể lưu mốc bằng giao diện\nbản đồ."]; fault [label="Không có ảnh thì trường\nkeyframe có thể rỗng."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

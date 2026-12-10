@@ -1,0 +1,14 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+n0 [label="Nguồn âm"];
+n1 [label="Micro"];
+n2 [label="SoX / cầu web"];
+n3 [label="Sherpa-ONNX"];
+n4 [label="Bộ điều phối"];
+n0 -> n1 [label="Sóng âm"];
+n1 -> n2 [label="Âm thanh số"];
+n2 -> n3 [label="Mono 16 kHz"];
+n3 -> n4 [label="Văn bản"];}

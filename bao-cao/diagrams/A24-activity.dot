@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Đọc khoảng cách và kết quả\nNanoDet"]; b [label="Đánh giá khả năng tiến"]; c [label="Chọn nhánh né có giới hạn"];
+choice [shape=diamond,label="Khoảng cách và dữ liệu\nđủ để tiến?"];
+d [label="Cập nhật kết quả"]; ok [label="Web có trạng thái và lý do dừng\nnếu worker báo lỗi."];
+fallback [label="Nếu còn hướng thích hợp, thực\nhiện quy trình đánh giá né\ntrong worker."]; fault [label="Thiếu cảm biến hoặc hết số lần\nné: dừng nhiệm vụ."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

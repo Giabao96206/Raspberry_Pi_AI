@@ -212,7 +212,27 @@ function renderToolTaggedText(container, text) {
     if (!value) {
       return;
     }
-    fragment.appendChild(document.createTextNode(value));
+    let offset = 0;
+    for (const match of value.matchAll(/\[(\d{1,2})\]\((https?:\/\/[^\s)]+)\)/gi)) {
+      let url;
+      try {
+        url = new URL(match[2]);
+      } catch {
+        continue;
+      }
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+      if (match.index > offset) fragment.appendChild(document.createTextNode(value.slice(offset, match.index)));
+      const link = document.createElement("a");
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "source-link";
+      link.textContent = `[${match[1]}]`;
+      link.setAttribute("aria-label", `Nguồn ${match[1]} từ ${url.hostname}`);
+      fragment.appendChild(link);
+      offset = match.index + match[0].length;
+    }
+    if (offset < value.length) fragment.appendChild(document.createTextNode(value.slice(offset)));
   };
 
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
@@ -263,13 +283,13 @@ function renderToolTaggedText(container, text) {
   container.replaceChildren(fragment);
 }
 
-function updateText(text, sync, speed, toolPlaceholders) {
+function updateText(text, sync, speed, toolPlaceholders, allowReplacement = false) {
   const viewportHeight = document.querySelector(".text-viewport").offsetHeight;
   const sourceText = text || "";
   const nextText = applyToolPlaceholders(sourceText, toolPlaceholders);
   const sameSourceText = sourceText === lastSourceText;
   const isRegressive =
-    nextText.length > 0 && nextText.length < lastText.length && lastText.startsWith(nextText);
+    !allowReplacement && nextText.length > 0 && nextText.length < lastText.length && lastText.startsWith(nextText);
 
   if (isRegressive) {
     scrollSpeed = Math.max(0, parseInt(speed || 0, 10));
@@ -363,9 +383,9 @@ function applyState(data) {
   statusText.textContent = status;
   emojiText.textContent = data.emoji || "";
   approvalBar.classList.toggle("visible", Boolean(data.approval_mode));
-  updateText(data.text || "", data.scroll_sync, data.scroll_speed, data.tool_placeholders);
+  updateText(data.text || "", data.scroll_sync, data.scroll_speed, data.tool_placeholders, status === "music");
   updateTerminalText(data.terminal_text || "");
-  updateTextInputState(data.text_input_enabled, status);
+  updateTextInputState();
 
   const ledColor = normalizeColor(data.RGB);
   led.style.background = ledColor;
@@ -443,6 +463,7 @@ function connectWebSocket() {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
   const url = `${protocol}://${window.location.host}/ws`;
   ws = new WebSocket(url);
+  ws.addEventListener("open", () => updateTextInputState());
 
   ws.addEventListener("message", (event) => {
     let message = null;
@@ -471,6 +492,7 @@ function connectWebSocket() {
   });
 
   ws.addEventListener("close", () => {
+    updateTextInputState();
     stopCameraFeed();
     reconnectTimer = setTimeout(connectWebSocket, 1000);
   });
@@ -877,21 +899,14 @@ function updateCamIndicator(active) {
 }
 
 // ── Text Input ───────────────────────────────────────────────────────────────
-// When the device is in "idle" (sleep) state, allow the user to type a message
-// and send it directly to the LLM, bypassing ASR.
+// Typing stays available during speech, music and reconnects. Sending a new
+// message interrupts the current interaction on the server.
 
 const textInput = document.getElementById("textInput");
 const textSendBtn = document.getElementById("textSendBtn");
-let currentDeviceStatus = "";
-
-function updateTextInputState(enabled, status) {
-  currentDeviceStatus = status || "";
-  const isEnabled =
-    typeof enabled === "boolean"
-      ? enabled
-      : currentDeviceStatus === "idle" || currentDeviceStatus === "starting";
-  textInput.disabled = !isEnabled;
-  textSendBtn.disabled = !isEnabled;
+function updateTextInputState() {
+  textInput.disabled = false;
+  textSendBtn.disabled = !ws || ws.readyState !== WebSocket.OPEN;
 }
 
 function sendTextInput() {
@@ -900,17 +915,18 @@ function sendTextInput() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   ws.send(JSON.stringify({ type: "text_input", text }));
   textInput.value = "";
+  textInput.focus();
 }
 
 textSendBtn.addEventListener("click", sendTextInput);
 textInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
-    sendTextInput();
+    if (!e.repeat) sendTextInput();
   }
 });
 
-updateTextInputState(false, "");
+updateTextInputState();
 
 // Unlock AudioContext on first user interaction (required by browsers).
 document.addEventListener("click", () => { try { ensureAudioContext(); } catch {} }, { once: true });

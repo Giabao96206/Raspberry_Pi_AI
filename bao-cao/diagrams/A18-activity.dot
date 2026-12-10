@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Chốt lựa chọn robot"]; b [label="Hiển thị đang quét"]; c [label="Phân loại cử chỉ tay"];
+choice [shape=diamond,label="Cử chỉ hợp lệ thuộc ba\nlớp?"];
+d [label="So kết quả và trả lời"]; ok [label="Một lượt có kết quả thắng, thua\nhoặc hòa khi nhận đủ dữ liệu."];
+fallback [label="Hòa khi hai lựa chọn giống\nnhau."]; fault [label="Quá thời gian hoặc kết quả\nkhông hợp lệ: thông báo lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

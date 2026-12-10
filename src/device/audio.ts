@@ -1,3 +1,4 @@
+import { sherpaVadEnabled, recordVadSpeech, cancelVadRecordings, waitForVadMicrophone } from "./sherpa-vad";
 import { spawn, ChildProcess } from "child_process";
 import { readFileSync } from "fs";
 import { isEmpty, noop, set } from "lodash";
@@ -7,6 +8,9 @@ import { pluginRegistry } from "../plugin";
 import type { ASRPlugin, TTSPlugin, AudioFormat } from "../plugin";
 import { ASRServer, TTSResult, TTSServer } from "../type";
 import { webAudioBridge } from "./web-audio-bridge";
+import { waitForWakeMicrophone } from "./vietnamese-wakeword";
+
+import { denoiserBinary, startDenoisedRecording, cancelDenoisedRecordings, waitForDenoisedMicrophone } from "./denoised-recording";
 
 export { getDynamicVoiceDetectLevel } from "./voice-detect";
 
@@ -62,6 +66,8 @@ const MP3_SOX_GAIN_DB = "2";
 const defaultAsrAudioFormat: AudioFormat = [
   ASRServer.vosk,
   ASRServer.whisper,
+  ASRServer.whispercpp,
+  ASRServer.sherpaonnx,
   ASRServer.whisperhttp,
   ASRServer.fasterwhisper,
   ASRServer.llm8850whisper,
@@ -81,6 +87,7 @@ function startPlayerProcess() {
 }
 
 let recordingProcessList: ChildProcess[] = [];
+let recordingGeneration = 0;
 let currentRecordingReject: (reason?: any) => void = noop;
 
 const removeRecordingProcess = (child: ChildProcess): void => {
@@ -165,13 +172,27 @@ const recordAudio = async (
   outputPath: string,
   duration: number = 10,
   voiceDetectLevel: number = 30,
+  localMicrophone: boolean = false,
 ): Promise<string> => {
   // Delegate to browser microphone when web audio is enabled and a client is connected.
-  if (webAudioBridge.isAvailable()) {
+  if (!localMicrophone && webAudioBridge.isAvailable()) {
     console.log(`[WebAudio] Starting browser recording, max ${duration} seconds...`);
     return webAudioBridge.startRecording(outputPath, duration);
   }
 
+  const generation = recordingGeneration;
+  await waitForWakeMicrophone();
+  await waitForDenoisedMicrophone();
+  await waitForVadMicrophone();
+  if (generation !== recordingGeneration) throw new Error("Recording cancelled");
+  const denoiser = denoiserBinary();
+  if (sherpaVadEnabled()) return recordVadSpeech({
+    device: alsaInputDevice, denoiser, output: outputPath, format: recordFileFormat, duration,
+  });
+  if (denoiser) return startDenoisedRecording(denoiser, {
+    device: alsaInputDevice, format: recordFileFormat, output: outputPath,
+    duration, voiceLevel: voiceDetectLevel,
+  }).result;
   return new Promise((resolve, reject) => {
     const args = [
       "-t",
@@ -237,8 +258,21 @@ const recordAudioManually = (
     return webAudioBridge.startManualRecording(outputPath);
   }
 
+  const generation = recordingGeneration;
   let stopFunc: () => void = noop;
-  const result = new Promise<string>((resolve, reject) => {
+  let stopRequested = false;
+  const result = waitForWakeMicrophone().then(waitForDenoisedMicrophone).then(waitForVadMicrophone).then(() => new Promise<string>((resolve, reject) => {
+    if (generation !== recordingGeneration) { reject(new Error("Recording cancelled")); return; }
+    if (stopRequested) { resolve(outputPath); return; }
+    const denoiser = denoiserBinary();
+    if (denoiser) {
+      const recording = startDenoisedRecording(denoiser, {
+        device: alsaInputDevice, format: recordFileFormat, output: outputPath,
+      });
+      stopFunc = recording.stop;
+      recording.result.then(resolve, reject);
+      return;
+    }
     currentRecordingReject = reject;
     const recordingProcess = spawn("sox", [
       "-t",
@@ -269,16 +303,19 @@ const recordAudioManually = (
       removeRecordingProcess(recordingProcess);
       resolve(outputPath);
     });
-  });
+  }));
   return {
     result,
-    stop: stopFunc,
+    stop: () => { stopRequested = true; stopFunc(); },
   };
 };
 
 const stopRecording = (): void => {
+  recordingGeneration++;
   // Also stop any in-progress web recording.
   webAudioBridge.stopRecording();
+  cancelDenoisedRecordings();
+  cancelVadRecordings();
 
   if (!isEmpty(recordingProcessList)) {
     killAllRecordingProcesses();
@@ -302,7 +339,11 @@ const player: Player = {
 };
 
 setTimeout(() => {
-  player.process = startPlayerProcess();
+  // startPlayerProcess is a legacy no-op. Never overwrite a real SoX child
+  // that may already be playing the first response after startup.
+  if (!player.process) {
+    player.process = startPlayerProcess();
+  }
 }, 5000);
 
 const playAudioData = (params: TTSResult): Promise<void> => {
@@ -317,30 +358,68 @@ const playAudioData = (params: TTSResult): Promise<void> => {
     console.log("No audio data to play, skipping playback.");
     return Promise.resolve();
   }
-  // play wav file using aplay
+  // Play a TTS file through SoX. Keep the child process tracked so pressing
+  // the button, a timeout, or application shutdown can stop stale speech.
   if (filePath) {
-    return Promise.race([
-      new Promise<void>((resolve) => {
-        setTimeout(() => {
-          resolve();
-        }, audioDuration + 1000);
-      }),
-      new Promise<void>((resolve, reject) => {
-        console.log("Playback duration:", audioDuration);
-        player.isPlaying = true;
-        const process = spawn("sox", ["-q", filePath, "-t", "alsa", alsaOutputDevice]);
-        process.on("close", (code: number) => {
+    return new Promise<void>((resolve, reject) => {
+      console.log("Playback duration:", audioDuration);
+      player.isPlaying = true;
+      const process = spawn("sox", [
+        "-q",
+        filePath,
+        "-t",
+        "alsa",
+        alsaOutputDevice,
+      ]);
+      player.process = process;
+
+      let stderr = "";
+      let settled = false;
+      process.stderr?.on("data", (data) => {
+        stderr += data.toString();
+      });
+
+      const finish = (error?: unknown): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        if (player.process === process) {
+          player.process = null;
           player.isPlaying = false;
-          if (code !== 0) {
-            console.error(`Audio playback error: ${code}`);
-            reject(code);
-          } else {
-            console.log("Audio playback completed");
-            resolve();
-          }
-        });
-      }),
-    ]).catch((error) => {
+        }
+        if (error !== undefined) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+
+      const watchdog = setTimeout(() => {
+        if (settled) return;
+        process.kill();
+        console.error("Audio playback timed out.");
+        finish();
+      }, audioDuration + 2000);
+
+      process.on("error", (error) => finish(error));
+      process.on("exit", (code, signal) => {
+        if (settled) return;
+        if (code === 0) {
+          console.log("Audio playback completed");
+          finish();
+          return;
+        }
+        if (signal) {
+          console.log(`Audio playback stopped (${signal})`);
+          finish();
+          return;
+        }
+        if (stderr.trim()) {
+          console.error(stderr.trim());
+        }
+        finish(code);
+      });
+    }).catch((error) => {
       console.error("Audio playback error:", error);
     });
   }
@@ -462,35 +541,40 @@ const stopPlaying = (): void => {
   // Also stop any in-progress web playback.
   webAudioBridge.stopPlayback();
 
-  if (player.isPlaying) {
+  const process = player.process;
+  if (process) {
     try {
       console.log("Stopping audio playback");
-      const process = player.process;
-      if (process) {
-        process.stdin?.end();
-        process.kill();
-      }
+      process.stdin?.end();
+      process.kill();
     } catch { }
+    if (player.process === process) {
+      player.process = null;
+    }
     player.isPlaying = false;
-    // Recreate process
-    setTimeout(() => {
-      player.process = startPlayerProcess();
-    }, 500);
   } else {
+    player.isPlaying = false;
     console.log("No audio currently playing");
   }
 };
 
-// Close audio player when exiting program
-process.on("SIGINT", () => {
+const cleanupAudioPlayer = (): void => {
+  cancelDenoisedRecordings();
+  cancelVadRecordings();
   try {
     if (player.process) {
       player.process.stdin?.end();
       player.process.kill();
+      player.process = null;
     }
   } catch { }
-  process.exit();
-});
+  player.isPlaying = false;
+};
+
+// Close audio playback on both interactive and service shutdown. The main
+// application owns process exit so its display/Piper cleanup can also run.
+process.on("SIGINT", cleanupAudioPlayer);
+process.on("SIGTERM", cleanupAudioPlayer);
 
 /**
  * Kill the persistent TTS player process to free the ALSA device.

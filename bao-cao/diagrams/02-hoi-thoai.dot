@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+u [shape=plaintext,label="«actor»\nNgười trò chuyện"];
+o [shape=plaintext,label="«actor»\nOpenAI"];
+subgraph cluster_system {label="Hội thoại và tiện ích"; color="#8cabc4"; c1 [shape=ellipse,label="UC01 · Dùng tiếng nói"];
+c2 [shape=ellipse,label="UC02 · Nhập văn bản"];
+c3 [shape=ellipse,label="UC03 · Nhận diện ảnh"];
+c4 [shape=ellipse,label="UC04 · Oẳn tù tì"];
+c5 [shape=ellipse,label="UC05 · Phát nhạc"];
+reply [shape=ellipse,label="Tạo phản hồi"];}
+edge [arrowhead=none]; u -> c1; u -> c2; u -> c3; u -> c4; u -> c5; o -> reply [constraint=false]; c1 -> reply [style=dashed,arrowhead=vee,label="«include»"]; c2 -> reply [style=dashed,arrowhead=vee,label="«include»"];
+}

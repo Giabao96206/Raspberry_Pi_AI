@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="So khớp từ khóa hoặc xử lý\ncông cụ kết thúc"]; b [label="Hoàn thành lời chào"]; c [label="Xóa trạng thái phiên"];
+choice [shape=diamond,label="Ý định kết thúc rõ\nràng?"];
+d [label="Trở về nghe câu gọi"]; ok [label="Micro chuyển về chế độ chờ theo\ncấu hình."];
+fallback [label="Phiên cũng có thể kết thúc do\nim lặng."]; fault [label="Từ khóa xuất hiện trong câu\nthuật lại có thể gây ngắt nhầm."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

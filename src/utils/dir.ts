@@ -14,8 +14,22 @@ function ensureDirExists(dirPath: string): void {
 }
 
 export const dataDir = path.join(__dirname, "../..", "data");
+export const memoryDir = path.resolve(process.env.MEMORY_DIR || path.join(dataDir, "memory"));
 function cleanupDataDir(): void {
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  function cleanExceptMemory(directory: string): void {
+    if (directory === memoryDir) return;
+    if (!memoryDir.startsWith(directory + path.sep)) {
+      fs.rmSync(directory, { recursive: true, force: true });
+      return;
+    }
+    if (!fs.existsSync(directory)) return;
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const target = path.join(directory, entry.name);
+      if (entry.isDirectory() || target === memoryDir) cleanExceptMemory(target);
+      else fs.rmSync(target, { force: true });
+    }
+  }
+  cleanExceptMemory(dataDir);
   console.log(`cleaned up directory: ${dataDir}`);
 }
 
@@ -45,6 +59,12 @@ ensureDirExists(cameraDir);
 
 export const cameraFeedDir = path.join(dataDir, "camera_feed");
 ensureDirExists(cameraFeedDir);
+
+export const robotDir = path.join(dataDir, "robot");
+ensureDirExists(robotDir);
+
+export const robotKeyframesDir = path.join(robotDir, "keyframes");
+ensureDirExists(robotKeyframesDir);
 
 
 export const knowledgeDir = path.join(__dirname, "../..", "knowledge");

@@ -1,0 +1,11 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+rankdir=LR;
+subgraph cluster_device {label="Robot hội thoại"; color="#8cabc4";
+  action [shape=ellipse,label="A01 · Bắt đầu bằng câu gọi"];
+}
+a0 [shape=plaintext,label="«actor» Người trò\nchuyện"]; a0 -> action [arrowhead=none];
+}

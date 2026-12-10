@@ -34,6 +34,13 @@ class SharedCameraService:
 
         self.capture_width = max(64, int(os.getenv("WHISPLAY_CAMERA_WIDTH", "560")))
         self.capture_height = max(64, int(os.getenv("WHISPLAY_CAMERA_HEIGHT", "480")))
+        rotation = int(os.getenv("WHISPLAY_CAMERA_ROTATION", "0"))
+        if rotation not in (0, 90, 180, 270):
+            print(
+                f"[CameraDaemon] Invalid WHISPLAY_CAMERA_ROTATION={rotation}; using 0"
+            )
+            rotation = 0
+        self.rotation = rotation
         interval_ms = int(os.getenv("WHISPLAY_CAMERA_DAEMON_INTERVAL_MS", "200"))
         self.stream_interval_sec = max(0.05, interval_ms / 1000)
 
@@ -66,6 +73,10 @@ class SharedCameraService:
         image = Image.fromarray(frame)
         if image.mode != "RGB":
             image = image.convert("RGB")
+        if self.rotation:
+            # Correct a physically rotated camera once at the shared source so
+            # previews, captures, vision tools, RPS and robot keyframes agree.
+            image = image.rotate(self.rotation, expand=True)
         return image
 
     def _write_web_frame(self, image: Image.Image) -> None:
@@ -106,7 +117,12 @@ class SharedCameraService:
         if cmd in ["status", "ping"]:
             with self.state_lock:
                 active = self.stream_ref_count
-            return {"ok": True, "stream_ref_count": active, "ready": Picamera2 is not None}
+            return {
+                "ok": True,
+                "stream_ref_count": active,
+                "ready": Picamera2 is not None,
+                "rotation": self.rotation,
+            }
 
         if cmd == "start_stream":
             with self.state_lock:
@@ -219,13 +235,17 @@ def ensure_camera_daemon(timeout_sec: float = 3.0) -> bool:
 
 
 class CameraThread(threading.Thread):
-    def __init__(self, whisplay, image_path):
+    def __init__(self, whisplay, image_path, web_frame_path=None):
         super().__init__()
         self.whisplay = whisplay
         self.running = False
         self.capture_image = None
         self.image_path = image_path
-        self.web_frame_path = _default_web_frame_path()
+        self.web_frame_path = (
+            os.path.abspath(web_frame_path)
+            if web_frame_path
+            else _default_web_frame_path()
+        )
         self.frame_poll_sec = max(
             0.03,
             int(os.getenv("WHISPLAY_CAMERA_UI_POLL_MS", "80")) / 1000,

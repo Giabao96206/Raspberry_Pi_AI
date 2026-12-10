@@ -1,0 +1,11 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; idle [label="Đọc đoạn âm thanh khi chờ"]; match [shape=diamond,label="Khớp câu gọi?"];
+listen [label="Phát báo hiệu và thu lời nói"]; answer [label="Nhận dạng, xử lý và phát phản hồi"];
+again [shape=diamond,label="Phiên còn hiệu lực?"]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+start -> idle -> match; match -> idle [label="Không"]; match -> listen [label="Có"];
+listen -> answer -> again; again -> listen [label="Có"]; again -> end [label="Không"];
+}

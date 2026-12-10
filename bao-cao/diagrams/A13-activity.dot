@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Tạo đề xuất tool call"]; b [label="Ghép gói gọi khi streaming"]; c [label="Đọc đối số"];
+choice [shape=diamond,label="Yêu cầu cần gọi công\ncụ?"];
+d [label="Thực thi và liên kết kết quả\nvới ID"]; ok [label="Phản hồi tiếp nối sử dụng kết\nquả mô-đun."];
+fallback [label="Câu hỏi thông thường được trả\nlời bằng văn bản."]; fault [label="Không tìm thấy hàm hoặc đối số\nlỗi: ghi nhận nhánh lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

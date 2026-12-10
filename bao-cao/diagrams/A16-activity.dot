@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Nhận trạng thái qua worker"]; b [label="Chọn biểu cảm"]; c [label="Vẽ khung đơn sắc"];
+choice [shape=diamond,label="Có trạng thái hoạt động\nưu tiên?"];
+d [label="Gửi dữ liệu qua I²C"]; ok [label="Có phản hồi trực quan khi\nworker và màn hình hoạt động."];
+fallback [label="Khi rảnh, đổi biểu cảm theo\nlịch cấu hình."]; fault [label="OLED lỗi không đồng nghĩa dịch\nvụ hội thoại bị tắt."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

@@ -28,7 +28,7 @@ export const addGeminiVisionTool = (visionTools: LLMTool[]) => {
         required: ["prompt"],
       },
     },
-    func: async (params) => {
+        func: async (params) => {
       const { prompt, imagePath } = params;
       let imgPath = imagePath || getLatestShowedImage();
       if (!imgPath) {
@@ -51,7 +51,7 @@ export const addGeminiVisionTool = (visionTools: LLMTool[]) => {
       const content = response.text;
       return (
         `${ToolReturnTag.Success}${content}` ||
-        `${ToolReturnTag.Error} No content received from Ollama.`
+        `${ToolReturnTag.Error} No content received from Gemini.`
       );
     },
   });

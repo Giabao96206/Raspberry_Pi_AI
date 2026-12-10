@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Phát hiện lỗi trong tầng gọi"]; b [label="Ghi log kỹ thuật"]; c [label="Kết thúc luồng trả lời"];
+choice [shape=diamond,label="Có nhận được nội dung\ntrả lời?"];
+d [label="Cho phép thử lượt sau"]; ok [label="Mức phản hồi phụ thuộc lỗi thực\ntế; không bảo đảm có câu xin\nlỗi tự động."];
+fallback [label="Lỗi ở stream có thể để lại\nphần văn bản đã nhận."]; fault [label="Thiếu khóa hoặc model không khả\ndụng: cần kiểm tra cấu hình."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

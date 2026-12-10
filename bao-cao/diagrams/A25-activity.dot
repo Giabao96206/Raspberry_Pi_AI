@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Chọn stopRobot"]; b [label="Gửi lệnh dừng tới worker"]; c [label="Hủy nhiệm vụ và yêu cầu S"];
+choice [shape=diamond,label="Worker trả kết quả\ndừng?"];
+d [label="Kiểm tra trạng thái"]; ok [label="Worker về trạng thái dừng theo\nkết quả lệnh."];
+fallback [label="Có nút dừng ở trang bản đồ."]; fault [label="Mất RFCOMM: khả năng dừng vật\nlý phụ thuộc firmware/watchdog."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

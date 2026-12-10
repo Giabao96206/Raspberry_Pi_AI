@@ -1,0 +1,146 @@
+@thanks
+Em xin chân thành cảm ơn quý thầy cô Khoa Khoa học Máy tính, Trường Đại học Công nghệ Thông tin và Truyền thông Việt – Hàn, đã cung cấp nền tảng về lập trình, thiết kế phần mềm và phương pháp thực hiện đồ án. Em xin cảm ơn giảng viên hướng dẫn [CẦN BỔ SUNG] đã dành thời gian xem xét và góp ý cho đề tài.
+Em cũng xin ghi nhận đóng góp của cộng đồng mã nguồn mở đối với phần mềm nền Whisplay và các thư viện được sử dụng. Những hạn chế trong quá trình thử nghiệm và triển khai được trình bày trong báo cáo để làm cơ sở tiếp tục hoàn thiện.
+@review
+[CẦN BỔ SUNG] Phần nhận xét, đánh giá và chữ ký do giảng viên hướng dẫn ghi.
+@intro
+H2|Giới thiệu
+Đề tài xây dựng nguyên mẫu robot tương tác bằng tiếng Việt trên nền Raspberry Pi và Whisplay AI Chatbot. Người dùng có thể nói qua micro, gửi văn bản qua giao diện web, xem phản hồi và điều khiển các chức năng đã tích hợp. Phần mở rộng robot di động kết nối Raspberry Pi với bộ điều khiển Arduino thông qua Bluetooth RFCOMM, đồng thời sử dụng cảm biến và camera để hỗ trợ điều hướng.
+H2|Lý do chọn đề tài
+Một thiết bị hội thoại dùng chung cần cân bằng giữa khả năng tương tác tự nhiên, thời gian chờ và độ tin cậy phần cứng. Việc kết hợp nhận dạng, tổng hợp tiếng nói tại thiết bị với một mô hình hội thoại từ xa cho phép nghiên cứu sự đánh đổi này. Điều hướng được triển khai như một phân hệ riêng nhằm khảo sát tác động của sai số cảm biến, độ trễ và mất kết nối đối với nguyên mẫu.
+H2|Bố cục báo cáo
+Chương 1 xác định mục tiêu và phạm vi. Chương 2 trình bày cơ sở lý thuyết. Chương 3 phân tích và thiết kế. Chương 4 mô tả hiện thực, bằng chứng và kiểm thử. Chương 5 tổng hợp hạn chế và định hướng tiếp theo.
+@indexes
+H1|Chương 1. Tổng quan về đề tài
+H2|1.1. Mục tiêu
+Mục tiêu tổng quát là hiện thực một robot có thể hội thoại bằng tiếng Việt và hỗ trợ một số thao tác với môi trường vật lý. Thiết bị tiếp nhận tiếng nói, chuyển thành văn bản, xử lý ý định, trả lời bằng giọng nói và phản ánh trạng thái qua web hoặc màn hình.
+Các mục tiêu cụ thể gồm kích hoạt bằng nút hoặc câu gọi, duy trì lượt nói tiếp theo, hiển thị biểu cảm OLED, sử dụng camera cho nhận diện đồ vật và oẳn tù tì, phát nhạc qua công cụ, ghi các điểm trên bản đồ và yêu cầu đi đến điểm đã lưu. Kết quả dự kiến là một nguyên mẫu phục vụ trình diễn trên mạng cục bộ, có cấu hình tách riêng và có thể kiểm thử điều hướng trong mô phỏng.
+H2|1.2. Đối tượng nghiên cứu
+Đối tượng nghiên cứu gồm luồng hội thoại nhiều lượt, dịch vụ web cục bộ, liên kết với các worker Python và mô hình bản đồ của xe. Người sử dụng gồm người trò chuyện và người vận hành thử nghiệm. Đây là hai vai trò nghiệp vụ trên cùng thiết bị, chưa phải hai nhóm quyền trong hệ thống đăng nhập.
+Phạm vi điều hướng giới hạn ở điểm đã ghi trong đồ thị và đường nối mà robot đã thu thập. Hệ thống ước lượng vị trí từ chuyển động và hướng, lưu ảnh tại một số điểm. Phạm vi không bao gồm tái dựng không gian ba chiều, định vị tuyệt đối hoặc bảo đảm đi được tới mọi điểm chưa biết.
+H2|1.3. Phương pháp thực hiện
+Đối chiếu mã nền Whisplay và cách thiết kế câu thoại cho thiết bị của Xiaozhi [1], [6]. Từ đó xác định luồng ghi âm, lựa chọn phản hồi ngắn phù hợp với tiếng Việt đọc thành tiếng và phân tách những thao tác có tác động vật lý khỏi tầng tạo câu trả lời. Stack triển khai sử dụng TypeScript cho điều phối và Python cho worker cảm biến, camera, OLED và nhận dạng tiếng nói.
+Quy trình kiểm tra phân biệt kiểm tra bản build, kiểm thử tự động và thử nghiệm thiết bị. Những chức năng có mã nguồn nhưng chưa có kết quả đo trong đợt soạn báo cáo được liệt kê riêng để tránh suy diễn về chất lượng hoặc độ chính xác.
+H1|Chương 2. Cơ sở lý thuyết
+H2|2.1. Các khái niệm liên quan
+H3|2.1.1. Hội thoại bằng tiếng nói
+Nhận dạng tiếng nói tự động (ASR) chuyển mẫu âm thanh thành văn bản. Tổng hợp tiếng nói (TTS) thực hiện bước ngược lại đối với nội dung phản hồi. Phát hiện câu gọi là một bước điều khiển phiên: thiết bị chỉ chuyển từ chờ sang hội thoại khi nhận thấy cụm từ hợp lệ hoặc khi người dùng kích hoạt bằng nút. Trong nguyên mẫu, nhận dạng đoạn câu gọi dựa trên phân đoạn theo năng lượng, không xác minh danh tính người nói và không tách được hai người nói đồng thời.
+H3|2.1.2. Mô hình ngôn ngữ và công cụ
+Mô hình ngôn ngữ tạo phản hồi dựa trên hướng dẫn và ngữ cảnh hội thoại. Khi cần tác động đến môi trường, mô hình có thể đề xuất gọi một công cụ với đối số có cấu trúc. Mã ứng dụng thực thi công cụ và đưa kết quả trở lại lượt hội thoại. Mô hình không ghi trực tiếp vào cổng nối tiếp hoặc bus phần cứng.
+H3|2.1.3. Bản đồ tô-pô và cảm biến
+Bản đồ tô-pô biểu diễn các điểm đã lưu dưới dạng đỉnh và các đoạn nối dưới dạng cạnh. Khi cạnh có trọng số không âm, thuật toán Dijkstra ưu tiên mở rộng đỉnh có tổng chi phí nhỏ nhất. Trọng số trong dự án là khoảng cách Euclid giữa hai điểm ước lượng trên mặt phẳng. Dữ liệu này thuận tiện cho tìm tuyến nhưng tích lũy sai số do tích phân tốc độ giả định và hướng quay.
+Cảm biến VL53L0X dùng phép đo thời gian bay để ước lượng khoảng cách trước robot. Con quay MPU6050 cung cấp tốc độ quay dùng để cập nhật góc hướng. Bộ nhận diện ảnh NanoDet trả vùng bao và lớp vật thể, không đo khoảng cách chính xác. Hệ thống dùng khoảng cách làm điều kiện dừng và dùng thông tin vùng ảnh hỗ trợ quyết định hướng né.
+H2|2.2. Công nghệ sử dụng
+T|Các công nghệ trong cấu hình được khảo sát
+Thành phần|Nguyên lý và vai trò tích hợp
+Raspberry Pi, Python, Arduino|Pi chạy ứng dụng và các worker. Python đọc cảm biến I²C, điều khiển OLED và gửi lệnh nối tiếp. Arduino nhận ký tự điều khiển động cơ và có cơ chế dừng khi quá hạn theo sketch tham chiếu.
+Node.js, TypeScript, Koa, WebSocket|Node.js điều phối sự kiện và worker. Kiểu dữ liệu TypeScript giúp thống nhất trạng thái. Koa phục vụ trang và API, WebSocket truyền sự kiện giao diện qua /ws.
+SoX và Sherpa-ONNX [2]|SoX thu âm và tạo dữ liệu mono 16 kHz cho nhận dạng. Worker Python giữ mô hình Zipformer tiếng Việt trong bộ nhớ; Node.js gửi yêu cầu qua JSON theo dòng.
+GPT-5 mini và Chat Completions [3]|Trong .env được khảo sát, gpt-5-mini tạo phản hồi và chọn công cụ. Máy chủ hội thoại nhận văn bản và ngữ cảnh cần thiết. Tác vụ nhận diện ảnh có cấu hình riêng.
+Piper [4]|Dịch vụ HTTP cục bộ sinh âm thanh từ câu trả lời tiếng Việt. Âm thanh được chuyển đổi và chuyển tiếp đến đường phát phù hợp với cấu hình.
+OpenCV DNN, NanoDet, MediaPipe [5]|NanoDet xử lý khung ảnh dùng chung trong lúc lập bản đồ hoặc điều hướng. MediaPipe phục vụ nhận dạng cử chỉ cho trò chơi riêng, khác với công cụ nhận diện ảnh bằng mô hình từ xa.
+Bluetooth RFCOMM, I²C, OLED|RFCOMM cung cấp liên kết lệnh động cơ. I²C cho phép cảm biến và OLED dùng chung dây dữ liệu và đồng hồ, phân biệt bằng địa chỉ.
+@
+H2|2.3. Kiến trúc và mô hình kỹ thuật
+Các trạng thái hội thoại giới hạn thời điểm mở micro, nhận dạng và phát âm thanh. Khi chờ câu gọi, bộ lắng nghe giữ một đoạn đệm trước tiếng nói và xử lý đoạn được phân tách; khi rời trạng thái chờ, phiên thu được hủy để nhường thiết bị cho luồng tiếp theo. Sau một câu trả lời, luồng có thể tự ghi lượt kế tiếp nếu phiên vẫn còn mở.
+Máy chủ chạy nhiều worker dưới dạng tiến trình riêng. Worker điều hướng dùng yêu cầu JSON theo dòng trên đầu vào chuẩn và trả kết quả trên đầu ra chuẩn. Sự kiện sẵn sàng ngăn gửi lệnh trước khi hoàn tất khởi tạo. Ảnh dùng chung giúp tránh nhiều chương trình tranh quyền truy cập camera. Trên I²C, các thao tác nhiều giao dịch được tuần tự hóa bằng khóa tệp.
+H1|Chương 3. Phân tích và thiết kế hệ thống
+H2|3.1. Phân tích yêu cầu
+H3|3.1.1. Yêu cầu chức năng
+T|Truy vết yêu cầu chức năng và ca sử dụng
+Mã|Nhóm và yêu cầu|Ca sử dụng
+F01|Người trò chuyện gửi câu nói hoặc văn bản, nhận câu trả lời.|UC01, UC02
+F02|Người trò chuyện xem trạng thái, ảnh, biểu cảm; yêu cầu nhận diện, chơi trò chơi hoặc phát nhạc.|UC03, UC04, UC05
+F03|Người vận hành xem trạng thái, tạo bản đồ, lưu điểm và ảnh nếu có.|UC06
+F04|Người vận hành yêu cầu robot đi tới điểm đã lưu; dừng khi cần.|UC07, UC08
+@
+H3|3.1.2. Yêu cầu phi chức năng
+T|Yêu cầu phi chức năng và cách đánh giá
+Tiêu chí|Yêu cầu và phạm vi đánh giá
+Hiệu năng|Đo thời gian từ lúc kết thúc nói tới khi bắt đầu phát, tách độ trễ ASR, LLM và TTS. Chưa xác lập ngưỡng nghiệm thu.
+Bảo mật|Không đưa khóa API vào báo cáo hoặc kho mã. API điều hướng hiện phục vụ LAN và chưa có xác thực riêng; xác thực và phân quyền là mục tiêu cải tiến.
+Độ tin cậy|Dừng khi thiếu dữ liệu khoảng cách hoặc gặp cản trở ở luồng tự động. Trên thiết bị thật, kiểm tra mất Bluetooth, thời gian dừng và giới hạn né.
+Mở rộng, bảo trì|Giao diện provider và công cụ cho phép đổi backend. Phân tách cấu hình và giao tiếp worker, có thể thử logic riêng.
+Dễ sử dụng|Có thể chọn nút, nhập văn bản hoặc gọi robot. Giao diện thể hiện trạng thái nghe, xử lý và phản hồi.
+@
+H2|3.2. Các tác nhân của hệ thống
+Người trò chuyện tham gia hội thoại, dùng camera, chơi trò chơi và yêu cầu phát nhạc. Người vận hành tạo bản đồ, lưu điểm, đi đến đích và dừng bằng giao diện bản đồ. Cùng một người có thể đảm nhận cả hai vai trò. OpenAI là tác nhân hỗ trợ cho hội thoại và tác vụ nhận diện ảnh đã cấu hình. Arduino là thiết bị ngoài thực hiện lệnh động cơ. OLED, worker Python và dữ liệu JSON nằm phía trong ranh giới ứng dụng trong các sơ đồ nghiệp vụ.
+H2|3.3. Sơ đồ Use Case
+F|01-tong-quat|Use Case tổng quát|Nhóm hội thoại và nhóm vận hành cùng nằm trong ranh giới ứng dụng. Các đường nối biểu diễn sự tham gia của tác nhân, không biểu diễn phân quyền.
+F|02-hoi-thoai|Use Case của người trò chuyện|Hai đường vào hội thoại dùng chung xử lý sinh phản hồi. Nhận diện ảnh, trò chơi và phát nhạc có thể được yêu cầu trong lượt hội thoại nhưng không là bước bắt buộc của mọi lượt.
+F|03-van-hanh|Use Case điều hướng của người vận hành|Đi đến đích luôn cần lập tuyến. Dừng được mô hình hóa như thao tác riêng vì người dùng có thể gọi trực tiếp.
+H2|3.4. Đặc tả Use Case
+U|UC01|Hội thoại bằng tiếng nói|Tạo và phát phản hồi dựa trên lời nói.|Người trò chuyện, OpenAI|Nhấn micro hoặc gọi “Robot ơi”.|Bot đang chạy; micro và mô hình ASR khả dụng.|Lượt hợp lệ được phản hồi; hội thoại tiếp tục hoặc về chờ.|Người dùng kích hoạt; hệ thống thu âm; ASR local tạo văn bản; bộ điều phối gọi LLM/công cụ; Piper đọc câu trả lời và cập nhật hiển thị.|Người dùng nhấn nút để nói lại hoặc tiếp tục phiên gọi; phiên hết hạn quay về chờ.|Âm thanh trống không tạo lượt hợp lệ; lỗi dịch vụ cần đối chiếu log.
+U|UC02|Hội thoại bằng văn bản|Gửi yêu cầu từ web mà không ghi âm.|Người trò chuyện, OpenAI|Gửi nội dung từ ô nhập.|Web kết nối; nhập văn bản đang được bật.|Hệ thống hiển thị phản hồi và thực hiện đường phát cấu hình.|Người dùng nhập câu; web truyền sự kiện; máy trạng thái chấp nhận lúc chờ; LLM tạo phản hồi; giao diện hiển thị kết quả.|Người dùng chuyển sang nút micro ở lượt sau.|Yêu cầu ngoài trạng thái chờ không được xử lý theo đường nhập hiện tại.
+U|UC03|Nhận diện đồ vật|Chụp khung và mô tả những vật thể nhìn thấy.|Người trò chuyện, OpenAI|Yêu cầu nhận diện ảnh.|Camera có thể chụp; dịch vụ ảnh được cấu hình.|Mô tả được đưa vào phản hồi và hiển thị trạng thái.|Người dùng ra yêu cầu; công cụ báo chuẩn bị; chờ ngắn trước chụp; gửi hình cho mô hình; phản hồi bám vào kết quả.|Người dùng đổi góc hoặc ánh sáng, sau đó yêu cầu chụp lại.|Không có ảnh, lỗi camera hoặc dịch vụ trả lỗi thì không suy đoán vật thể.
+U|UC04|Chơi oẳn tù tì|So sánh cử chỉ người chơi với lựa chọn của robot.|Người trò chuyện|Yêu cầu chơi.|Camera và worker nhận diện tay khả dụng.|Người dùng biết kết quả hoặc được báo rằng chưa nhận dạng được.|Hệ thống hiện đang quét; người chơi đưa tay; worker phân loại cử chỉ; công cụ so sánh và trả kết quả.|Người chơi đưa tay lại gần khung và thử lượt khác.|Không có cử chỉ hợp lệ hoặc camera bận thì không tính kết quả thắng thua.
+U|UC05|Phát nhạc|Phát bài phù hợp và hiển thị trạng thái.|Người trò chuyện|Yêu cầu phát một bài.|Nguồn nhạc và đường phát khả dụng.|Hệ thống báo đang phát, cập nhật OLED theo trạng thái.|Lời yêu cầu vào LLM; công cụ nhạc chọn nguồn; luồng phát được kích hoạt; trạng thái hiện trên thiết bị.|Người dùng nhấn nút để ngắt nhạc và bắt đầu lượt nói.|Không tìm thấy bài hoặc không tải được nguồn thì cần báo lỗi.
+U|UC06|Lập bản đồ và lưu điểm|Ghi dấu vết, cấu trúc đồ thị và ảnh nếu có.|Người vận hành, Arduino|Bắt đầu lập bản đồ trên trang robot.|Worker sẵn sàng; điều kiện vận hành phù hợp; có thể dùng mô phỏng.|Điểm và cạnh được ghi vào map.json; ảnh gắn với điểm nếu chụp được.|Người dùng bắt đầu; worker lấy hướng và khoảng cách; cập nhật tư thế; thêm đỉnh và cạnh; người dùng lưu điểm có tên; web tải trạng thái.|Vận hành không tự động hoặc dùng mô phỏng khi chưa thử động cơ.|Nếu thiếu ảnh, điểm không có keyframe. Lỗi phần cứng cần dừng và đọc trạng thái.
+U|UC07|Đi tới điểm đã lưu|Chọn tuyến từ vị trí hiện tại đến đỉnh đích.|Người vận hành, Arduino|Chọn hoặc nhập điểm đích rồi gửi lệnh.|Đích tồn tại, có tuyến và dữ liệu điều hướng khả dụng.|Robot hoàn tất tuyến hoặc dừng và báo lý do.|Người dùng gửi đích; worker phân giải tên hoặc mã; Dijkstra chọn tuyến; thực thi theo các đoạn; cập nhật tiến trình; dừng tại đích theo tiêu chí phần mềm.|Khi gặp vật cản, hệ thống có thể thử đổi hướng với số lần hữu hạn.|Không có tuyến, cảm biến lỗi hoặc mất liên kết thì không tiếp tục tiến.
+U|UC08|Dừng điều hướng|Hủy nhiệm vụ và yêu cầu động cơ dừng.|Người vận hành, Arduino|Chọn Dừng hoặc xảy ra điều kiện dừng.|Worker có thể nhận lệnh dừng thủ công.|Nhiệm vụ bị hủy; trạng thái phần mềm yêu cầu S.|Người dùng chọn Dừng; máy chủ chuyển lệnh tới worker; worker bỏ tuyến và gửi S; web cập nhật trạng thái.|Trên mô phỏng chỉ cập nhật trạng thái.|Nếu liên kết không truyền được S, cần kiểm chứng watchdog trên firmware thực tế.
+H2|3.5. Mô hình hóa hành vi
+F|04-hoat-dong|Hoạt động xử lý câu gọi và hội thoại|Câu gọi bị loại không mở phiên. Sau phản hồi, phiên có thể ghi lượt kế tiếp nếu chưa hết thời gian chờ.
+F|05-tuan-tu|Tuần tự của một lượt hội thoại|Giao tiếp với ASR và Piper diễn ra cục bộ. Kết quả công cụ, nếu có, được đưa lại cho mô hình ở lượt tiếp nối của cùng yêu cầu.
+F|06-trang-thai|Trạng thái hội thoại chính|Mô hình lược đồ các trạng thái cốt lõi. Ngoài luồng chính, mã nguồn còn có các trạng thái như camera, nhạc và phản hồi IM.
+F|07-dieu-huong|Hoạt động thực thi tuyến|Nếu giá trị khoảng cách không đạt điều kiện an toàn, worker dừng tiến, thử né có giới hạn nếu đủ điều kiện hoặc kết thúc nhiệm vụ.
+H2|3.6. Thiết kế kiến trúc
+F|08-kien-truc|Kiến trúc các thành phần|Máy chủ Node.js điều phối giao diện, trao đổi với nhà cung cấp hội thoại và gọi tiến trình cục bộ. Lệnh tới Arduino đi qua tầng điều hướng.
+T|Hợp đồng giao tiếp chính
+Đường giao tiếp|Dữ liệu, phản hồi và giới hạn
+GET /api/robot/state|Trả trạng thái và bản đồ. Khi worker lỗi, tuyến trả HTTP 503.
+POST /api/robot/command|Lệnh start_mapping, save_location, go_to, stop, clear_map. Lệnh không hợp lệ trả HTTP 400.
+GET /api/robot/keyframes/:filename|Trả ảnh JPEG theo tên hợp lệ khi có tệp tương ứng.
+/ws; TCP hiển thị|WebSocket đồng bộ trạng thái web. Bộ hiển thị Python và Node.js trao đổi JSON theo dòng qua socket riêng.
+Worker và Arduino|JSON theo dòng giữa Node.js và worker; các ký tự F/B/L/R/S tại liên kết động cơ.
+@
+Camera dùng chung cung cấp luồng xem và ảnh gần nhất. Worker điều hướng kích hoạt NanoDet trong giai đoạn cần xử lý vật cản. Cơ chế gửi lệnh có thời gian chờ, thử kết nối lại RFCOMM và gửi S khi mở liên kết. Mô hình sinh văn bản không thay thế các kiểm tra khoảng cách của worker.
+H2|3.7. Thiết kế lưu trữ dữ liệu
+F|09-erd|ERD logic của dữ liệu bản đồ|Mô hình biểu diễn quan hệ suy ra từ JSON và tên tệp ảnh. Không có khóa ngoại được hệ quản trị cơ sở dữ liệu thực thi.
+T|Các trường dữ liệu bản đồ
+Thực thể|Trường và ràng buộc logic
+Bản đồ|version, created_at, updated_at; bao chứa nodes và edges. Tệp map.json được thay thế sau khi ghi tệp tạm.
+Điểm|id định danh, name tùy chọn, x/y/z, yaw, distance_mm, created_at, simulated, keyframe. z được lưu bằng 0.
+Cạnh|id định danh, from và to tham chiếu id của điểm, distance, created_at. Bộ định tuyến đọc cạnh theo cả hai chiều.
+Ảnh mốc|Tệp JPEG có tên dẫn chiếu từ keyframe; điểm có thể thiếu tệp ảnh nếu lúc ghi không có khung hình.
+@
+Ngoài bản đồ, thư mục dữ liệu có thể lưu bản thu, ảnh chụp và lịch sử hội thoại của provider. Bộ nhớ lâu dài và Qdrant là mô-đun tùy chọn của mã nền, không được đưa vào sơ đồ bản đồ và không được giả định là đang sử dụng.
+H1|Chương 4. Kết quả thực hiện
+H2|4.1. Hội thoại và hiển thị
+Sau khi bot chạy, người dùng mở giao diện web hoặc gọi “Robot ơi” và chờ tín hiệu trước khi nói. Giao diện phản ánh tình trạng nghe, nhận dạng và trả lời. Phần cấu hình lời thoại ưu tiên xưng hô phù hợp, câu ngắn, tránh giả định người nói hiện tại là người của lượt trước. OLED hiển thị biểu cảm theo trạng thái; mức độ tự nhiên còn phụ thuộc vào ASR, lời văn và chất giọng tổng hợp.
+P|Giao diện hội thoại web và OLED ở trạng thái nghe/trả lời
+H2|4.2. Camera, trò chơi và âm nhạc
+Công cụ nhận diện ảnh báo chuẩn bị rồi chụp, sau đó trả mô tả từ mô hình ảnh. Oẳn tù tì dùng nhận dạng cử chỉ tại thiết bị; người chơi xem trạng thái quét và nghe kết quả khi cử chỉ hợp lệ. Chức năng âm nhạc dùng nguồn cấu hình; trạng thái nhạc được truyền tới màn hình và OLED. Cần bổ sung chuỗi ảnh trước và sau thao tác cho từng tính năng để chứng minh đường thực thi hoàn chỉnh.
+P|Màn hình chuẩn bị chụp và kết quả nhận diện đồ vật
+P|Trạng thái quét tay và kết quả oẳn tù tì
+P|Màn hình phát nhạc và biểu cảm OLED
+H2|4.3. Bản đồ và điều hướng
+Trang /robot-map.html hiển thị điểm, cạnh và trạng thái robot. Người vận hành có thể ghi tên điểm, chọn đích và dừng. Hệ thống tích hợp lớp đo khoảng cách và lớp phát hiện vùng vật cản từ camera. Bản đồ phản ánh quan hệ và tọa độ ước lượng; màn hình bản đồ không xác nhận vị trí vật lý chính xác. Mất Bluetooth, hướng đo không phù hợp hoặc vật cản quá gần có thể khiến xe dừng trước đích.
+P|Trang bản đồ có điểm đặt tên, tuyến và thông tin vật cản
+H2|4.4. Kiểm thử và giới hạn của bằng chứng
+Các phép thử bên dưới dùng đầu ra lệnh được thực hiện trong quá trình biên soạn hoặc được ghi rõ là chưa thực hiện. Kiểm tra artefact và cú pháp không chứng minh dịch vụ có thể chạy hoàn chỉnh trên phần cứng. Bài kiểm tra câu gọi mô phỏng microphone và recognizer, nên không đại diện cho độ chính xác nhận dạng trong phòng có nhiều người.
+T|Ma trận kiểm thử và kết quả
+Mã|Đầu vào, kết quả mong đợi|Kết quả thực tế|Trạng thái
+KT01|node test/vietnamese-wakeword.cjs; câu gọi đúng tạo sự kiện, kết quả cũ bị bỏ, tệp tạm được dọn.|Lệnh trả 0 và in PASS cho so khớp, WAV, sự kiện, nhả micro và dọn tệp.|Đạt trong mô phỏng
+KT02|node scripts/verify-build-output.js; dist/index.js và tệp JavaScript sinh ra có nội dung.|Lệnh trả 0 và báo dist/index.js sẵn sàng.|Đạt kiểm tra artefact
+KT03|bash -n run_chatbot.sh; không có lỗi cú pháp Bash.|Lệnh trả 0.|Đạt kiểm tra cú pháp
+KT04|Hai người lần lượt nói câu gọi và đặt câu hỏi; tiếng nền không được xem là lượt hợp lệ.|[CẦN BỔ SUNG] Bản ghi điều kiện, số lượt và số kích hoạt nhầm.|Chưa kiểm thử
+KT05|Chụp vật rõ, cử chỉ hợp lệ và thử một bài nhạc; mỗi kết quả có ảnh hoặc video đối chiếu.|[CẦN BỔ SUNG] Ảnh giao diện, log công cụ và kết quả quan sát.|Chưa xác minh
+KT06|Xe thực đi trên tuyến đã lưu; thử dừng, vật cản, mất kết nối và so vị trí thực tế với bản đồ.|[CẦN BỔ SUNG] Môi trường, firmware, số lượt, sai lệch và thời gian dừng.|Chưa xác minh
+KT07|Worker trong thư mục tạm, mô phỏng bật và động cơ tắt. Gửi status, start_mapping không tự hành, save_location, stop, map.|Năm lệnh trả OK; tệp bản đồ trùng phản hồi map, có một điểm tên “Mốc thử” và không có cạnh.|Đạt trong mô phỏng
+@
+H1|Chương 5. Kết luận và hướng phát triển
+H2|5.1. Kết luận
+Đề tài vận dụng lập trình hướng sự kiện, dịch vụ web, giao tiếp tiến trình và tích hợp phần cứng để xây dựng nguyên mẫu robot hội thoại tiếng Việt. Kho mã có luồng nhận dạng và tổng hợp cục bộ, điều phối công cụ hội thoại, tích hợp camera, biểu cảm OLED và bản đồ điểm–cạnh. Mức hoàn thành của từng phần cần đọc cùng kết quả kiểm thử, đặc biệt đối với vận hành xe và nhận dạng trong phòng ồn.
+Các hạn chế nổi bật là nhầm hoặc bỏ lỡ câu gọi, thời gian chờ phụ thuộc vào dịch vụ hội thoại, sai số tích lũy của tọa độ và độ phủ hạn chế của một cảm biến khoảng cách. Chưa có bộ dữ liệu đánh giá đủ để kết luận về độ chính xác hội thoại hoặc điều hướng.
+H2|5.2. Hướng phát triển
+Thiết lập bộ câu thử tiếng Việt theo người nói, khoảng cách và tiếng nền; đo độ trễ ASR, LLM, TTS độc lập và tỉ lệ nhận nhầm. Nghiên cứu phát hiện từ khóa chuyên dụng và khử vọng trước khi mở chức năng ngắt lời khi loa đang phát.
+Bổ sung đo chuyển động từ encoder, đối chiếu với mốc quan sát được và đánh giá sai lệch theo tuyến. Chỉ mở rộng sang SLAM khi có yêu cầu đo và quy trình so sánh. Thực hiện thử nghiệm dừng trong vùng kiểm soát trước khi triển khai ở môi trường dùng chung.
+Hoàn thiện xác thực cho API điều hướng, phân tách quyền hội thoại với quyền vận hành và giảm lưu dữ liệu không cần thiết. Bổ sung cơ chế tiếp tục hội thoại khi nhà cung cấp từ xa bị gián đoạn, cùng báo cáo chất lượng định kỳ theo môi trường thực tế.
+H1|TÀI LIỆU THAM KHẢO
+[1] PiSugar, Whisplay AI Chatbot, README và kho mã nền. https://github.com/PiSugar/whisplay-ai-chatbot
+[2] K2 FSA, tài liệu Sherpa-ONNX và mã nguồn chạy suy luận cục bộ. https://github.com/k2-fsa/sherpa-onnx
+[3] OpenAI, tài liệu mô hình GPT-5 mini. https://developers.openai.com/api/docs/models/gpt-5-mini
+[4] Rhasspy, Piper, kho mã nguồn tổng hợp tiếng nói. https://github.com/rhasspy/piper
+[5] OpenCV, mô hình nhận diện vật thể NanoDet trong OpenCV Zoo. https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet
+[6] Xinnan Tech, Xiaozhi ESP32 Server, cấu hình nhân vật và prompt cho giao tiếp giọng nói. https://github.com/xinnan-tech/xiaozhi-esp32-server
+[7] Mã nguồn đồ án trong workspace, mốc Git nền ee7301b kèm các thay đổi cục bộ được khảo sát: src/core/chat-flow/states.ts, src/device/vietnamese-wakeword.ts, src/device/web-display.ts, python/robot_nav.py, python/vision_obstacle.py, python/oled_display.py và arduino/whisplay_robot/whisplay_robot.ino. URL fork hoặc mã bản nộp: [CẦN BỔ SUNG].

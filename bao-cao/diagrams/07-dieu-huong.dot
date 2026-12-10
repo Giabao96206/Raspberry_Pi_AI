@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; dest [label="Xác định đích và chạy Dijkstra"];
+out [shape=diamond,label="Có tuyến?"]; safe [shape=diamond,label="Có thể tiến?"];
+step [label="Điều khiển theo đoạn"]; goal [shape=diamond,label="Đã tới đích?"];
+avoid [label="Dừng tiến, đánh giá khả năng né"];
+again [shape=diamond,label="Còn điều kiện thử né?"]; stop [label="Kết thúc / báo trạng thái"];
+start -> dest -> out; out -> safe [label="Có"]; out -> stop [label="Không"];
+safe -> step [label="Có"]; safe -> avoid [label="Không"]; step -> goal;
+goal -> safe [label="Chưa"]; goal -> stop [label="Rồi"]; avoid -> again;
+again -> safe [label="Có"]; again -> stop [label="Không"];
+}

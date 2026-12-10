@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Đọc lượt hiện tại"]; b [label="Chọn cách xưng hô theo lời\ngiới thiệu"]; c [label="Viết câu ngắn phù hợp lời\nnói"];
+choice [shape=diamond,label="Người nói yêu cầu giải\nthích kỹ?"];
+d [label="Phát câu đáp qua Piper"]; ok [label="Câu đáp được hiển thị và đọc;\nkhông xác minh danh tính bằng\ngiọng."];
+fallback [label="Mở rộng câu trả lời khi được\nyêu cầu; hỏi thêm nếu cần."]; fault [label="Nếu câu trả lời gán nhầm ký ức,\nghi nhận chất lượng chưa đạt."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

@@ -5,6 +5,8 @@ import { Socket } from "net";
 import { getCurrentTimeTag } from "../utils";
 import { WebDisplayServer } from "./web-display";
 import { webAudioBridge } from "./web-audio-bridge";
+import { OledDisplayService } from "./oled-display";
+import { robotNavigationService } from "./robot-navigation";
 import dotEnv from "dotenv";
 
 dotEnv.config();
@@ -30,6 +32,7 @@ export interface Status {
   battery_level: number | undefined;
   image: string;
   camera_mode: boolean;
+  camera_frame_path: string;
   camera_capture?: boolean;
   capture_image_path: string;
   wifi_signal_level: number;
@@ -48,7 +51,7 @@ export class WhisplayDisplay {
     text: "",
     terminal_text: "",
     tool_placeholders: {},
-    text_input_enabled: false,
+    text_input_enabled: true,
     scroll_speed: 3,
     scroll_sync: undefined,
     brightness: 100,
@@ -57,6 +60,7 @@ export class WhisplayDisplay {
     battery_level: undefined,
     image: "",
     camera_mode: false,
+    camera_frame_path: "",
     capture_image_path: "",
     wifi_signal_level: 0,
     vpn_connected: false,
@@ -79,6 +83,9 @@ export class WhisplayDisplay {
   private buttonPressTimeArray: number[] = [];
   private buttonReleaseTimeArray: number[] = [];
   private webDisplay: WebDisplayServer | null = null;
+  private oledDisplay: OledDisplayService | null = null;
+  private oledRobotTimer: NodeJS.Timeout | null = null;
+  private oledRobotPolling = false;
   private deviceEnabled: boolean;
   private cameraEnabled: boolean;
   private receiveBuffer = "";
@@ -113,6 +120,20 @@ export class WhisplayDisplay {
         onTextInput: (text: string) => this.handleTextInputEvent(text),
       });
       this.webDisplay.updateStatus(this.currentStatus);
+    }
+
+    if (parseBoolEnv("OLED_ENABLED", false)) {
+      this.oledDisplay = new OledDisplayService();
+      this.oledDisplay.updateDisplay(this.currentStatus);
+      if (parseBoolEnv("ROBOT_NAV_ENABLED", false)) {
+        // Let the OLED finish (or fail) its I2C initialization before the
+        // sensor worker opens MPU/VL53L0X on the shared bus.
+        this.oledRobotTimer = setInterval(
+          () => this.refreshOledRobotStatus(),
+          1000,
+        );
+        this.oledRobotTimer.unref();
+      }
     }
 
     if (this.deviceEnabled) {
@@ -371,6 +392,7 @@ export class WhisplayDisplay {
       const data = JSON.stringify({ text: renderedText, brightness: 100 });
       this.sendToDisplay(data);
       this.webDisplay?.updateStatus(this.currentStatus);
+      this.oledDisplay?.updateDisplay(this.currentStatus);
     }, 1000);
   }
 
@@ -381,11 +403,35 @@ export class WhisplayDisplay {
       "text",
     );
     const normalizedStatus: Partial<Status> = { ...newStatus };
+    const incomingText = `${normalizedStatus.text ?? ""}`.trim().toLowerCase();
+    const announcesMusic =
+      incomingText.startsWith("playing:") ||
+      incomingText.startsWith("now playing:") ||
+      incomingText.startsWith("đang phát:");
+    if (announcesMusic && normalizedStatus.music_progress === undefined) {
+      normalizedStatus.music_progress = 0;
+      normalizedStatus.music_duration_ms = 0;
+    }
+    if (
+      normalizedStatus.music_progress !== undefined &&
+      normalizedStatus.music_progress >= 0
+    ) {
+      normalizedStatus.status = normalizedStatus.status || "music";
+      normalizedStatus.emoji = normalizedStatus.emoji || "🎤";
+    } else if (
+      normalizedStatus.music_progress !== undefined &&
+      normalizedStatus.music_progress < 0 &&
+      this.currentStatus.status.toLowerCase() === "music" &&
+      normalizedStatus.status === undefined
+    ) {
+      normalizedStatus.status = "idle";
+      normalizedStatus.emoji = "😴";
+    }
     if (hasTextOverride) {
-      const incomingText = `${newStatus.text ?? ""}`;
-      if (incomingText.includes("{count}")) {
-        this.startTextCounter(incomingText);
-        const initialText = incomingText.replace(/\{count\}/g, "0");
+      const rawIncomingText = `${newStatus.text ?? ""}`;
+      if (rawIncomingText.includes("{count}")) {
+        this.startTextCounter(rawIncomingText);
+        const initialText = rawIncomingText.replace(/\{count\}/g, "0");
         normalizedStatus.text = initialText;
       } else {
         this.stopTextCounter();
@@ -406,6 +452,7 @@ export class WhisplayDisplay {
       battery_color,
       image,
       camera_mode,
+      camera_frame_path,
       camera_capture,
       capture_image_path,
       wifi_signal_level,
@@ -431,7 +478,7 @@ export class WhisplayDisplay {
     this.currentStatus.text = text;
     this.currentStatus.terminal_text = terminal_text;
     this.currentStatus.tool_placeholders = tool_placeholders;
-    this.currentStatus.text_input_enabled = text_input_enabled;
+    this.currentStatus.text_input_enabled = text_input_enabled ?? true;
     this.currentStatus.RGB = RGB;
     this.currentStatus.brightness = brightness;
     this.currentStatus.scroll_sync = scroll_sync;
@@ -439,6 +486,7 @@ export class WhisplayDisplay {
     this.currentStatus.battery_color = battery_color;
     this.currentStatus.image = image;
     this.currentStatus.camera_mode = camera_mode;
+    this.currentStatus.camera_frame_path = camera_frame_path;
     this.currentStatus.capture_image_path = capture_image_path;
     this.currentStatus.wifi_signal_level = wifi_signal_level;
     this.currentStatus.vpn_connected = vpn_connected;
@@ -486,6 +534,23 @@ export class WhisplayDisplay {
 
     this.sendToDisplay(data);
     this.webDisplay?.updateStatus(this.currentStatus);
+    this.oledDisplay?.updateDisplay(this.currentStatus);
+  }
+
+  private async refreshOledRobotStatus(): Promise<void> {
+    if (!this.oledDisplay || this.oledRobotPolling) return;
+    this.oledRobotPolling = true;
+    try {
+      const status = await robotNavigationService.getStatus();
+      this.oledDisplay.updateRobot(status);
+    } catch (error: any) {
+      console.warn(
+        "[OLED] Cannot read robot status:",
+        error?.message || String(error),
+      );
+    } finally {
+      this.oledRobotPolling = false;
+    }
   }
 
   private handleButtonPressedEvent(): void {
@@ -518,6 +583,15 @@ export class WhisplayDisplay {
   stopWebDisplay(): void {
     this.webDisplay?.close();
     this.webDisplay = null;
+  }
+
+  stopOledDisplay(): void {
+    if (this.oledRobotTimer) {
+      clearInterval(this.oledRobotTimer);
+      this.oledRobotTimer = null;
+    }
+    this.oledDisplay?.close();
+    this.oledDisplay = null;
   }
 
   private ensureCameraDaemon(): void {
@@ -582,6 +656,7 @@ function cleanup() {
   console.log("Cleaning up display process before exit...");
   displayInstance.killPythonProcess();
   displayInstance.stopWebDisplay();
+  displayInstance.stopOledDisplay();
 }
 
 // kill the Python process on exit signals

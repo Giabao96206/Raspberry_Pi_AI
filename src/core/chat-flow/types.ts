@@ -36,6 +36,8 @@ export interface ChatFlowContext {
   pendingExternalReply: string;
   pendingExternalEmoji: string;
   pendingExternalImageUrl: string;
+  pendingExternalChime?: boolean;
+  lastUserRequest?: { text: string; at: number };
   pendingApprovalRequest: WhisplayIMApprovalRequest | null;
   currentExternalEmoji: string;
   isFromWakeListening: boolean;

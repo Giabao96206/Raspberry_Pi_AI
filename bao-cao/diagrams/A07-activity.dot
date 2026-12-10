@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Đọc ngữ cảnh gần"]; b [label="Suy luận phần sai nhỏ"]; c [label="Xác định phần còn mơ hồ"];
+choice [shape=diamond,label="Ý định đủ rõ theo ngữ\ncảnh?"];
+d [label="Trả lời hoặc hỏi ngắn để làm\nrõ"]; ok [label="Người dùng nhận câu đáp hoặc\nlời xác nhận; không có bộ sửa\nlỗi ASR độc lập."];
+fallback [label="Hỏi lại với câu mơ hồ, đặc\nbiệt nếu có tác động lên thiết\nbị."]; fault [label="Model vẫn có thể suy đoán sai;\nhành vi là kỳ vọng của prompt."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

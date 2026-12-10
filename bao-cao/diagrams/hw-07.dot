@@ -1,0 +1,14 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+n0 [label="Trạng thái hội\nthoại"];
+n1 [label="Worker OLED"];
+n2 [label="OLED"];
+n3 [label="Khóa giao dịch"];
+n4 [label="Worker cảm biến"];
+n0 -> n1 [label="JSON"];
+n1 -> n2 [label="I²C 0x3C"];
+n1 -> n3 [label="Chia sẻ bus"];
+n4 -> n3 [label="Chia sẻ bus"];}

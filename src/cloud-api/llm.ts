@@ -14,8 +14,11 @@ let _chatWithLLMStream: ChatWithLLMStreamFunction = noop as any;
 let resetChatHistory: ResetChatHistoryFunction = noop as any;
 let summaryTextWithLLM: SummaryTextWithLLMFunction = async (text, _) => text;
 
-const MAX_FUNCTION_CALL_DEPTH = 5;
-let functionCallDepth = 0;
+// A provider may recursively continue the same turn after executing tools. Keep
+// each top-level turn serialized so a second recording cannot insert messages
+// between an assistant tool_call and its matching tool response.
+let chatQueue: Promise<void> = Promise.resolve();
+let pendingChatCount = 0;
 
 const chatWithLLMStream: ChatWithLLMStreamFunction = async (
   inputMessages,
@@ -24,26 +27,31 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
   partialThinkingCallback?,
   invokeFunctionCallback?,
 ) => {
-  const isTopLevel = functionCallDepth === 0;
-  functionCallDepth++;
-  if (functionCallDepth > MAX_FUNCTION_CALL_DEPTH) {
-    console.warn(`[LLM] Function call depth exceeded ${MAX_FUNCTION_CALL_DEPTH}, stopping.`);
-    functionCallDepth = 0;
-    endCallBack();
-    return;
+  const wasBusy = pendingChatCount > 0;
+  pendingChatCount += 1;
+  if (wasBusy) {
+    console.log(
+      `[LLM] Another chat turn is active; queued turn count=${pendingChatCount - 1}.`,
+    );
   }
-  try {
-    return await _chatWithLLMStream(
+
+  const execute = async (): Promise<void> => {
+    await _chatWithLLMStream(
       inputMessages,
       partialCallback,
       endCallBack,
       partialThinkingCallback,
       invokeFunctionCallback,
     );
+  };
+
+  const queuedTurn = chatQueue.then(execute, execute);
+  chatQueue = queuedTurn.catch(() => undefined);
+
+  try {
+    await queuedTurn;
   } finally {
-    if (isTopLevel) {
-      functionCallDepth = 0;
-    }
+    pendingChatCount = Math.max(0, pendingChatCount - 1);
   }
 };
 

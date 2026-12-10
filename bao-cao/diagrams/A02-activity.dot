@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Tính năng lượng theo khung"]; b [label="Gom đoạn có tiếng"]; c [label="Đối chiếu văn bản nhận dạng"];
+choice [shape=diamond,label="Đoạn có đủ khung hoạt\nđộng?"];
+d [label="Giữ trạng thái chờ nếu không\nkhớp"]; ok [label="Phần lớn đoạn ngoài câu gọi\nđược bỏ qua theo tiêu chí thuật\ntoán; độ chính xác cần đo."];
+fallback [label="Đoạn ngắn bị loại trước ASR."]; fault [label="Tiếng người hoặc loa nói đúng\ncụm vẫn có thể kích hoạt."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Chọn listRobotLocations"]; b [label="Đọc dữ liệu map"]; c [label="Chọn thông tin vị trí trả về"];
+choice [shape=diamond,label="Có dữ liệu điểm để trả\nvề?"];
+d [label="Tóm tắt bằng tiếng Việt"]; ok [label="Thao tác đọc danh sách không\nphát lệnh di chuyển."];
+fallback [label="Tên chưa đặt cần phân biệt với\nđiểm có tên."]; fault [label="Lỗi lấy bản đồ cần được chuyển\nthành kết quả lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

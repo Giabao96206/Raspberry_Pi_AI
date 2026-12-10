@@ -99,6 +99,32 @@ export function registerASRPlugins(): void {
   } as ASRPlugin);
 
   pluginRegistry.register({
+    name: "whisper-cpp",
+    displayName: "whisper.cpp Offline ASR",
+    version: "1.0.0",
+    type: "asr",
+    audioFormat: "wav",
+    description: "Fully local whisper.cpp speech recognition; audio never leaves the device",
+    activate: (ctx) => {
+      const { createWhisperCppRecognizer } = require("../../cloud-api/local/whisper-cpp-asr");
+      return { recognizeAudio: createWhisperCppRecognizer(ctx.env) };
+    },
+  } as ASRPlugin);
+
+  pluginRegistry.register({
+    name: "sherpa-onnx",
+    displayName: "Sherpa-ONNX Vietnamese Offline ASR",
+    version: "1.0.0",
+    type: "asr",
+    audioFormat: "wav",
+    description: "Low-latency local Vietnamese Zipformer ASR; audio never leaves the device",
+    activate: (ctx) => {
+      const { createSherpaOnnxRecognizer } = require("../../cloud-api/local/sherpa-onnx-asr");
+      return { recognizeAudio: createSherpaOnnxRecognizer(ctx.env) };
+    },
+  } as ASRPlugin);
+
+  pluginRegistry.register({
     name: "whisper-http",
     displayName: "Whisper HTTP ASR",
     version: "1.0.0",

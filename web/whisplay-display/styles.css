@@ -119,6 +119,23 @@ body {
   filter: brightness(0.9);
 }
 
+.map-link {
+  display: block;
+  padding: 10px 12px;
+  border: 1px solid rgba(68, 242, 138, 0.45);
+  border-radius: 10px;
+  color: var(--accent);
+  text-align: center;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.map-link:hover {
+  background: rgba(68, 242, 138, 0.1);
+}
+
 
 .battery {
   display: flex;
@@ -268,6 +285,12 @@ body {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.source-link {
+  color: #9acaff;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .tool-tag {

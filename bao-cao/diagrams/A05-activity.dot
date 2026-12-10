@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Đọc file âm thanh"]; b [label="Gửi yêu cầu JSON theo dòng"]; c [label="Giải mã tiếng Việt"];
+choice [shape=diamond,label="Worker trả văn bản sử\ndụng được?"];
+d [label="Trả văn bản về máy trạng\nthái"]; ok [label="Văn bản không trống đi vào bước\ntrả lời."];
+fallback [label="Lượt phiên còn mở có thể nghe\nlại nếu kết quả rỗng."]; fault [label="Thiếu file, lỗi worker hoặc quá\nthời gian: trả chuỗi rỗng."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

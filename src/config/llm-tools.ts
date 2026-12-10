@@ -7,6 +7,8 @@ import { addWebSearchTools } from "./web-search";
 import { addLocalMemoryTools } from "./local-memory";
 import { addMemPalaceTools } from "./mempalace";
 import { addHarnessCommandTools } from "./harness-command";
+import { addReminderTools } from "./reminder-tools";
+import { addGmailTool } from "../cloud-api/gmail-read";
 import { pluginRegistry } from "../plugin";
 
 // ── Collect tools from all llm-tools plugins ────────────────
@@ -50,6 +52,8 @@ addWebSearchTools(pluginTools);
 addLocalMemoryTools(pluginTools);
 addMemPalaceTools(pluginTools);
 addHarnessCommandTools(pluginTools);
+addReminderTools(pluginTools);
+addGmailTool(pluginTools);
 
 // ── Exported aggregated tool lists ──────────────────────────
 export const llmTools: LLMTool[] = [...pluginTools];

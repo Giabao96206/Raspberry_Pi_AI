@@ -1,6 +1,7 @@
 export interface Message {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  transient?: boolean;
   tool_calls?: FunctionCall[];
   tool_call_id?: string;
 }
@@ -20,6 +21,8 @@ export enum ASRServer {
   gemini = "gemini",
   vosk = "vosk",
   whisper = "whisper",
+  whispercpp = "whisper-cpp",
+  sherpaonnx = "sherpa-onnx",
   whisperhttp = "whisper-http",
   llm8850whisper = "llm8850whisper",
   fasterwhisper = "faster-whisper",
@@ -46,6 +49,7 @@ export enum LLMServer {
 }
 
 export enum TTSServer {
+  http = "http",
   test = "test",
   volcengine = "volcengine",
   openai = "openai",

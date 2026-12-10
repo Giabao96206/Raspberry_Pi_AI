@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Kiểm tra văn bản trả về"]; b [label="Loại mẫu nhiễu theo điều\nkiện"]; c [label="Kiểm tra cửa sổ phiên"];
+choice [shape=diamond,label="Còn phiên hội thoại?"];
+d [label="Nghe tiếp hoặc về chờ"]; ok [label="Không gửi nội dung rỗng vào\nLLM."];
+fallback [label="Nghe lại khi phiên chưa hết."]; fault [label="Bản ghi lỗi làm lượt kết thúc\ntheo nhánh ghi âm."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

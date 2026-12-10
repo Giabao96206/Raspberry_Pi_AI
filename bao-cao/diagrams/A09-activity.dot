@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Kiểm tra thời gian tương tác"]; b [label="Duy trì lịch sử phù hợp"]; c [label="Gửi lượt mới với ngữ cảnh"];
+choice [shape=diamond,label="Lịch sử còn trong cửa\nsổ?"];
+d [label="Nối câu trả lời với chủ đề"]; ok [label="Giữ mạch trong lịch sử hội\nthoại; bộ nhớ lâu dài là tính\nnăng riêng."];
+fallback [label="Sau thời gian nghỉ dài, lượt\nmới dùng lịch sử đã đặt lại."]; fault [label="Dữ kiện người nói không đồng\nnhất có thể bị gán nhầm nếu\nthiếu phân biệt."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

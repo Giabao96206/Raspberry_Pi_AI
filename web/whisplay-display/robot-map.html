@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Whisplay Robot Map</title>
+  <link rel="stylesheet" href="/robot-map.css" />
+</head>
+<body>
+  <main class="layout">
+    <header>
+      <div>
+        <p class="eyebrow">WHISPLAY NAVIGATION</p>
+        <h1>Bản đồ robot</h1>
+      </div>
+      <a href="/">← Màn hình chatbot</a>
+    </header>
+
+    <section class="dashboard">
+      <div class="map-column">
+        <section class="card live-camera" aria-labelledby="liveCameraTitle">
+          <div class="live-camera-header">
+            <h2 class="card-title" id="liveCameraTitle">Camera phía trước</h2>
+            <span id="liveCameraStatus" class="pill" role="status">Chờ xe chạy</span>
+          </div>
+          <div class="live-camera-view">
+            <img id="liveCameraImage" alt="Hình ảnh trực tiếp từ camera robot" hidden />
+          </div>
+        </section>
+        <div class="map-panel">
+          <canvas id="mapCanvas"></canvas>
+          <div class="legend">
+            <span><i class="dot robot"></i> Xe</span>
+            <span><i class="dot named"></i> Điểm đã đặt tên</span>
+            <span><i class="dot node"></i> Keyframe</span>
+          </div>
+          <div class="empty" id="emptyMap">Chưa có node. Nhấn “Bắt đầu map”.</div>
+        </div>
+      </div>
+
+      <aside>
+        <section class="card status-card">
+          <div class="card-title">Trạng thái</div>
+          <div class="mode-row">
+            <span class="mode" id="mode">offline</span>
+            <span class="pill" id="simulation">--</span>
+          </div>
+          <dl>
+            <div><dt>Chuyển động</dt><dd id="motion">S</dd></div>
+            <div><dt>Toạ độ</dt><dd id="pose">0, 0</dd></div>
+            <div><dt>Góc ước lượng</dt><dd id="yaw">0°</dd></div>
+            <div><dt>Khoảng cách</dt><dd id="distance">--</dd></div>
+            <div><dt>VL53L0X</dt><dd id="tof">--</dd></div>
+            <div><dt>UART Arduino</dt><dd id="motor">--</dd></div>
+            <div><dt>Camera AI</dt><dd id="vision">--</dd></div>
+            <div><dt>Vật cản</dt><dd id="objects">--</dd></div>
+            <div><dt>Trái / giữa / phải</dt><dd id="visionZones">--</dd></div>
+            <div><dt>Đang né</dt><dd id="avoidance">--</dd></div>
+          </dl>
+          <p class="error" id="error"></p>
+        </section>
+
+        <section class="card controls">
+          <div class="card-title">Điều khiển map</div>
+          <div class="button-grid">
+            <button id="startBtn" class="primary">Bắt đầu map</button>
+            <button id="stopBtn" class="danger">Dừng xe</button>
+          </div>
+          <label class="check"><input id="resetMap" type="checkbox" /> Tạo map mới</label>
+          <label class="check"><input id="autonomous" type="checkbox" checked /> Tự khám phá</label>
+        </section>
+
+        <section class="card controls">
+          <div class="card-title">Lưu điểm hiện tại</div>
+          <div class="input-row">
+            <input id="locationName" placeholder="Ví dụ: cửa bếp" />
+            <button id="saveBtn">Lưu</button>
+          </div>
+        </section>
+
+        <section class="card controls">
+          <div class="card-title">Đi tới điểm</div>
+          <select id="destination"><option value="">Chọn điểm đã lưu</option></select>
+          <button id="goBtn" class="primary full">Đi tới</button>
+        </section>
+
+        <section class="card preview-card" id="previewCard" hidden>
+          <div class="card-title" id="previewTitle">Keyframe</div>
+          <img id="previewImage" alt="Ảnh tại node" />
+          <p id="previewMeta"></p>
+        </section>
+      </aside>
+    </section>
+    <div class="toast" id="toast"></div>
+  </main>
+  <script src="/robot-map.js"></script>
+</body>
+</html>

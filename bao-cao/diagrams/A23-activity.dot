@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Chọn goToRobotLocation"]; b [label="Phân giải đích"]; c [label="Tìm đường trên đồ thị"];
+choice [shape=diamond,label="Có tuyến đến đích?"];
+d [label="Báo tuyến và cập nhật tiến\ntrình"]; ok [label="Phản hồi đã nhận lệnh khác với\nbằng chứng đã đến nơi."];
+fallback [label="Nếu đã ở đích thì tuyến có một\nđỉnh."]; fault [label="Không tìm thấy điểm hoặc tuyến:\ntrả lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

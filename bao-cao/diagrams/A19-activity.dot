@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+
+start [shape=point]; end [shape=doublecircle,label="",width=.17,fixedsize=true];
+a [label="Trích tên bài"]; b [label="Tra API"]; c [label="Chuẩn bị thiết bị phát"];
+choice [shape=diamond,label="Dịch vụ trả audio_url\nhợp lệ?"];
+d [label="Mở ffplay và cập nhật trạng\nthái"]; ok [label="Tiến trình phát đã khởi chạy\nkhi nguồn hợp lệ."];
+fallback [label="Thiếu tên: hỏi lại theo mô tả\ncông cụ."]; fault [label="Lỗi HTTP hoặc sai dữ liệu: trả\ntrạng thái lỗi."];
+start -> a -> b -> c -> choice;
+choice -> d [label="Luồng chính"]; d -> ok -> end;
+choice -> fallback [label="Nhánh thay thế"]; fallback -> end;
+c -> fault [style=dashed,label="Nếu lỗi"]; fault -> end;
+}

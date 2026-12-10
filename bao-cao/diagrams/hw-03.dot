@@ -1,0 +1,14 @@
+digraph G {
+graph [bgcolor=white,pad=.17,nodesep=.28,ranksep=.42,fontname="DejaVu Sans"];
+node [shape=box,style="rounded,filled",fillcolor="#eaf2f8",color="#547797",fontname="DejaVu Sans",fontsize=12];
+edge [fontname="DejaVu Sans",fontsize=10,color="#294864"];
+rankdir=LR;
+n0 [label="Phản hồi văn\nbản"];
+n1 [label="Piper"];
+n2 [label="Trình phát TTS"];
+n3 [label="Loa / web"];
+n4 [label="ffplay"];
+n0 -> n1 [label="HTTP local"];
+n1 -> n2 [label="Âm thanh"];
+n2 -> n3 [label="Phát"];
+n4 -> n3 [label="Nhạc"];}

@@ -1,3 +1,5 @@
+import { sherpaVadEnabled } from "../../device/sherpa-vad";
+import { denoiserBinary } from "../../device/denoised-recording";
 import moment from "moment";
 import { compact, noop } from "lodash";
 import {
@@ -7,7 +9,6 @@ import {
   display,
   getCurrentStatus,
   onCameraCapture,
-  onTextInput,
   isButtonDown,
 } from "../../device/display";
 import {
@@ -15,9 +16,11 @@ import {
   recordAudioManually,
   recordFileFormat,
   getDynamicVoiceDetectLevel,
+  playWakeupChime,
+  stopRecording,
 } from "../../device/audio";
 import { chatWithLLMStream } from "../../cloud-api/server";
-import { isImMode, summaryTextWithLLM } from "../../cloud-api/llm";
+import { isImMode } from "../../cloud-api/llm";
 import { getSystemPromptWithKnowledge } from "../Knowledge";
 import { enableRAG } from "../../cloud-api/knowledge";
 import { cameraDir } from "../../utils/dir";
@@ -39,7 +42,11 @@ import {
 } from "./camera-mode";
 import { DEFAULT_EMOJI } from "../../utils";
 import { isMusicPlaying, getCurrentTrackTitle, stopMusicPlayback, startPendingMusicPlayback, onMusicTrackChange, onMusicPlaybackEnd } from "../../device/music-player";
-import { autoSaveExchange, prepareMemoryPrompt } from "../../config/local-memory";
+import { autoSaveExchange, prepareMemoryPrompt, withMemoryTurn } from "../../config/local-memory";
+import { reminderStore, remindersEnabled } from "../../config/reminders";
+import { gmailToolName } from "../../cloud-api/gmail-read";
+import { gmailSendName } from "../../cloud-api/gmail-send";
+import type { Message } from "../../type";
 
 export const flowStates: Record<FlowName, FlowStateHandler> = {
   sleep: (ctx: ChatFlowContext) => {
@@ -51,13 +58,6 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
     onButtonReleased(noop);
     onCameraModeExit(null);
-    onTextInput((text: string) => {
-      if (ctx.currentFlowName !== "sleep") return;
-      ctx.answerId += 1;
-      ctx.asrText = text;
-      display({ status: "recognizing", text, text_input_enabled: false });
-      ctx.transitionTo("answer");
-    });
     if (ctx.enableCamera) {
       const captureImgPath = `${cameraDir}/capture-${moment().format(
         "YYYYMMDD-HHmmss",
@@ -77,6 +77,12 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
           text: `Long Press the button to say something${ctx.enableCamera ? ",\ndouble click to launch camera" : ""
             }.`,
         }
+        : {}),
+      ...(process.env.AUTO_LISTENING === "true" && process.env.WAKE_WORD_ENABLED !== "true"
+        ? { text: "Bạn có thể nói trực tiếp hoặc giữ nút micro để nói." }
+        : {}),
+      ...(process.env.WAKE_WORD_ENABLED === "true" && process.env.WAKE_WORD_ENGINE === "sherpa-vi"
+        ? { text: `Gọi "${(process.env.WAKE_WORD_VI_PHRASES || "Alo VIRA").split(",")[0]}", chờ tiếng báo rồi nói. Hoặc nhấn micro để trò chuyện.` }
         : {}),
     });
   },
@@ -109,9 +115,6 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
   },
   music: (ctx: ChatFlowContext) => {
-    // Start deferred music playback when entering music state
-    startPendingMusicPlayback();
-
     // Update display when track changes during continuous playback
     onMusicTrackChange((title) => {
       if (ctx.currentFlowName === "music") {
@@ -138,6 +141,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
     onButtonReleased(noop);
 
+    startPendingMusicPlayback();
     const trackTitle = getCurrentTrackTitle();
     display({
       status: "music",
@@ -156,6 +160,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     ctx.musicDisplayText = "";
     ctx.isFromWakeListening = false;
     ctx.answerId += 1;
+    const attemptId = ctx.answerId;
+    const isCurrentRecording = () => ctx.currentFlowName === "listening" && ctx.answerId === attemptId;
     ctx.wakeSessionActive = false;
     ctx.endAfterAnswer = false;
     onButtonDoubleClick(null);
@@ -172,6 +178,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     const { result, stop } = recordAudioManually(ctx.currentRecordFilePath);
     let shouldIgnoreRecordingResult = false;
     const handleRelease = () => {
+      if (!isCurrentRecording()) return;
       if (Date.now() - listeningStartedAt < 500) {
         // Too short to be meaningful — stop recording and return to sleep
         console.log("[listening] Button released too quickly, returning to sleep");
@@ -189,10 +196,11 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     onButtonReleased(handleRelease);
     result
       .then(() => {
-        if (shouldIgnoreRecordingResult) return;
+        if (shouldIgnoreRecordingResult || !isCurrentRecording()) return;
         ctx.transitionTo("asr");
       })
       .catch((err) => {
+        if (!isCurrentRecording()) return;
         console.error("Error during recording:", err);
         ctx.transitionTo("sleep");
       });
@@ -205,6 +213,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
   },
   wake_listening: (ctx: ChatFlowContext) => {
+    const attemptId = ctx.answerId + 1;
+    const isCurrent = () => ctx.currentFlowName === "wake_listening" && ctx.answerId === attemptId;
     ctx.enterMusicAfterAnswer = false;
     ctx.musicDisplayText = "";
     ctx.isFromWakeListening = true;
@@ -212,6 +222,9 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     ctx.currentRecordFilePath = `${ctx.recordingsDir
       }/user-${Date.now()}.${recordFileFormat}`;
     onButtonPressed(() => {
+      // Invalidate callbacks before cancelling the automatic recording.
+      ctx.answerId += 1;
+      stopRecording();
       ctx.transitionTo("listening");
     });
     onButtonReleased(noop);
@@ -222,26 +235,42 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       text: "Detecting voice level...",
       rag_icon_visible: false,
     });
-    getDynamicVoiceDetectLevel().then((level) => {
+    // RNNoise changes the noise floor; sample-free threshold avoids consuming
+    // the first syllables with a separate ambient-noise capture.
+    const configuredLevel = Number(process.env.RNNOISE_VOICE_LEVEL || 2);
+    const voiceLevel = sherpaVadEnabled() || denoiserBinary()
+      ? Promise.resolve(Number.isFinite(configuredLevel) && configuredLevel > 0 && configuredLevel < 100
+        ? configuredLevel : 2)
+      : getDynamicVoiceDetectLevel();
+    voiceLevel.then((level) => {
+      if (!isCurrent()) return;
       display({
         status: "listening",
         emoji: DEFAULT_EMOJI,
         RGB: "#00ff00",
-        text: `(Detect level: ${level}%) Listening...`,
+        text: sherpaVadEnabled() ? "Mình đang nghe…" : `(Detect level: ${level}%) Listening...`,
         rag_icon_visible: false,
       });
-      recordAudio(ctx.currentRecordFilePath, ctx.wakeRecordMaxSec, level)
+      recordAudio(ctx.currentRecordFilePath, ctx.wakeRecordMaxSec, level,
+        process.env.WAKE_WORD_ENGINE === "sherpa-vi" || process.env.AUTO_LISTENING === "true")
         .then(() => {
+          if (!isCurrent()) return;
           ctx.transitionTo("asr");
         })
         .catch((err) => {
-          console.error("Error during auto recording:", err);
+          if (!isCurrent()) return;
+          if (err?.code === "NO_SPEECH" && ctx.shouldContinueWakeSession()) {
+            ctx.transitionTo("wake_listening");
+            return;
+          }
+          if (err?.code !== "NO_SPEECH") console.error("Error during auto recording:", err);
           ctx.endWakeSession();
           ctx.transitionTo("sleep");
         });
     });
   },
   asr: (ctx: ChatFlowContext) => {
+    const attemptId = ctx.answerId;
     display({
       status: "recognizing",
     });
@@ -255,7 +284,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         onButtonReleased(noop);
       }),
     ]).then((result) => {
-      if (ctx.currentFlowName !== "asr") return;
+      if (ctx.currentFlowName !== "asr" || ctx.answerId !== attemptId) return;
       if (result === "[UserPress]") {
         ctx.transitionTo("listening");
         return;
@@ -308,6 +337,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         ];
       sendWhisplayIMMessage(prompt)
         .then((ok) => {
+          if (ctx.answerId !== currentAnswerId || ctx.currentFlowName !== "answer") return;
           if (ok) {
             display({
               status: "idle",
@@ -325,6 +355,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
           }
         })
         .finally(() => {
+          if (ctx.answerId !== currentAnswerId || ctx.currentFlowName !== "answer") return;
           clearPendingCapturedImgForChat();
           ctx.transitionTo("sleep");
         });
@@ -341,6 +372,12 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       stop: stopPlaying,
     } = ctx.streamResponser;
     let llmResponseText = "";
+    let mailTurn = false;
+    const userText = ctx.asrText;
+    const now = Date.now();
+    const previous = ctx.lastUserRequest;
+    const previousUserText = previous && now - previous.at < 120_000 ? previous.text : "";
+    ctx.lastUserRequest = { text: userText, at: now };
     const isCurrentAnswer = (): boolean =>
       currentAnswerId === ctx.answerId && ctx.currentFlowName === "answer";
     const trackingPartial = (text: string): void => {
@@ -357,10 +394,14 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     ctx.thinkingSentences = [];
     Promise.all([
       [() => Promise.resolve().then(() => ""), getSystemPromptWithKnowledge]
-      [enableRAG ? 1 : 0](ctx.asrText),
-      Promise.resolve().then(() => prepareMemoryPrompt(ctx.asrText)),
+      [enableRAG ? 1 : 0](userText),
+      Promise.resolve().then(() => prepareMemoryPrompt(userText)),
     ])
       .then(([res, memoryPrompt]: [string, string]) => {
+        if (!isCurrentAnswer()) {
+          resolveLlmDone();
+          return;
+        }
         let knowledgePrompt = res;
         if (res) {
           console.log("Retrieved knowledge for RAG:\n", res);
@@ -377,14 +418,15 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         display({
           rag_icon_visible: Boolean(enableRAG && knowledgePrompt),
         });
-        const prompt: {
-          role: "system" | "user";
-          content: string;
-        }[] = compact([
+        const prompt: Message[] = compact([
+          remindersEnabled && (process.env.LLM_SERVER || "").toLowerCase() === "openai"
+            ? { role: "system", content: `Giờ địa phương hiện tại để tính lịch nhắc là ${reminderStore.clock()}.`, transient: true }
+            : null,
           memoryPrompt
             ? {
               role: "system",
               content: memoryPrompt,
+              ...((process.env.LLM_SERVER || "").toLowerCase() === "openai" ? { transient: true } : {}),
             }
             : null,
           knowledgePrompt
@@ -395,15 +437,16 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
             : null,
           {
             role: "user",
-            content: ctx.asrText,
+            content: userText,
           },
         ]);
-        chatWithLLMStream(
+        withMemoryTurn(userText, isCurrentAnswer, () => chatWithLLMStream(
           prompt,
           trackingPartial,
           () => {
             if (isCurrentAnswer()) {
               endPartial();
+              if (!mailTurn) autoSaveExchange(userText, llmResponseText);
             }
             resolveLlmDone();
           },
@@ -412,6 +455,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
             ctx.partialThinkingCallback(partialThinking),
           (functionName: string, result?: string) => {
             if (!isCurrentAnswer()) return;
+            if (functionName === gmailToolName || functionName === gmailSendName) mailTurn = true;
             if (
               functionName === "endConversation" &&
               result?.startsWith("[success]")
@@ -428,11 +472,15 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
               }
             }
             if (
-              functionName.startsWith("playMusic") &&
+              (functionName.startsWith("playMusic") || functionName === "playApiMusic") &&
               result?.startsWith("[success]")
             ) {
               ctx.enterMusicAfterAnswer = true;
               ctx.musicDisplayText = result.replace(/^\[success\]/, "").trim();
+            }
+            if (functionName === "stopApiMusic" && result?.startsWith("[success]")) {
+              ctx.enterMusicAfterAnswer = false;
+              ctx.musicDisplayText = "";
             }
             if (!result) {
               ctx.appendToolCallDisplay(functionName);
@@ -458,7 +506,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
               ctx.finishToolCallDisplay(functionName);
             }
           },
-        ).catch((error) => {
+        ), previousUserText).catch((error) => {
           console.error("[answer] LLM stream failed:", error);
           if (isCurrentAnswer()) {
             endPartial();
@@ -474,21 +522,23 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         }
       });
     llmDonePromise.then(() => getPlayEndPromise()).then(() => {
-      if (ctx.currentFlowName === "answer") {
-        autoSaveExchange(ctx.asrText, llmResponseText, summaryTextWithLLM);
+      if (isCurrentAnswer()) {
         clearPendingCapturedImgForChat();
         display({ image_icon_visible: false });
+        if (ctx.enterMusicAfterAnswer) {
+          ctx.enterMusicAfterAnswer = false;
+          ctx.endWakeSession();
+          ctx.transitionTo("music");
+          return;
+        }
         if (ctx.wakeSessionActive || ctx.endAfterAnswer) {
           if (ctx.endAfterAnswer) {
             ctx.endWakeSession();
             ctx.transitionTo("sleep");
           } else {
+            ctx.wakeSessionLastSpeechAt = Date.now();
             ctx.transitionTo("wake_listening");
           }
-          return;
-        }
-        if (ctx.enterMusicAfterAnswer) {
-          ctx.transitionTo("music");
           return;
         }
         const img = getLatestDisplayImg();
@@ -539,6 +589,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       if (timeout) {
         clearTimeout(timeout);
       }
+      if (ctx.pendingApprovalRequest !== request) return;
       request.respond(approved);
       ctx.pendingApprovalRequest = null;
       display({
@@ -575,7 +626,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       text: lines.join("\n\n"),
       RGB: "#ffb000",
       approval_mode: true,
-      text_input_enabled: false,
+      text_input_enabled: true,
       scroll_speed: 2,
       image: "",
     });
@@ -587,13 +638,17 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     }
     ctx.resetToolCallDisplay();
     ctx.answerDisplayText = "";
+    const chime = ctx.pendingExternalChime;
+    ctx.pendingExternalChime = false;
     display({
       status: "answering...",
       RGB: "#00c8a3",
       camera_mode: false,
       image: "",
+      ...(chime ? { text: ctx.pendingExternalReply, scroll_speed: 3 } : {}),
       ...(ctx.pendingExternalEmoji ? { emoji: ctx.pendingExternalEmoji } : {}),
     });
+    onButtonDoubleClick(null);
     onButtonPressed(() => {
       ctx.streamResponser.stop();
       display({ image: "" });
@@ -614,9 +669,14 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     }
 
     if (replyText) {
-      void ctx.streamExternalReply(replyText, replyEmoji);
-      ctx.streamResponser.getPlayEndPromise().then(() => {
-        if (ctx.currentFlowName !== "external_answer") return;
+      const answerId = ctx.answerId;
+      const isCurrent = () => ctx.currentFlowName === "external_answer" && ctx.answerId === answerId;
+      const play = async () => {
+        if (chime) await playWakeupChime();
+        if (!isCurrent()) return;
+        await ctx.streamExternalReply(replyText, replyEmoji);
+        await ctx.streamResponser.getPlayEndPromise();
+        if (!isCurrent()) return;
         if (ctx.wakeSessionActive || ctx.endAfterAnswer) {
           if (ctx.endAfterAnswer) {
             ctx.endWakeSession();
@@ -630,6 +690,10 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         } else {
           ctx.transitionTo("sleep");
         }
+      };
+      void play().catch(error => {
+        console.warn("[External answer] Playback failed.", error);
+        if (isCurrent()) ctx.transitionTo("sleep");
       });
     } else {
       // Image only, no text to speak — go to image display mode

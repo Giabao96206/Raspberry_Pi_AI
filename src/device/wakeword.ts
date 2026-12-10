@@ -2,6 +2,7 @@ import { EventEmitter } from "events";
 import { spawn, ChildProcess } from "child_process";
 import { resolve } from "path";
 import dotenv from "dotenv";
+import { VietnameseWakeWordListener } from "./vietnamese-wakeword";
 dotenv.config();
 
 const pythonBinary = process.env.WAKE_WORD_PYTHON_PATH || "python3";
@@ -9,11 +10,26 @@ const pythonBinary = process.env.WAKE_WORD_PYTHON_PATH || "python3";
 export class WakeWordListener extends EventEmitter {
   private process: ChildProcess | null = null;
   private buffer: string = "";
+  private local: VietnameseWakeWordListener | null = null;
+
+  setListening(enabled: boolean): void {
+    if ((process.env.WAKE_WORD_ENGINE || "").toLowerCase() !== "sherpa-vi") return;
+    this.local?.setListening(enabled);
+  }
 
   start(): void {
     if (this.process) return;
     const enabled = (process.env.WAKE_WORD_ENABLED || "").toLowerCase();
     if (enabled !== "true") return;
+
+    if ((process.env.WAKE_WORD_ENGINE || "").toLowerCase() === "sherpa-vi") {
+      if (!this.local) {
+        this.local = new VietnameseWakeWordListener();
+        this.local.on("wake", () => this.emit("wake"));
+      }
+      this.local.setListening(true);
+      return;
+    }
 
     const scriptPath = resolve(__dirname, "../../python/wakeword.py");
     this.process = spawn(pythonBinary, [scriptPath], {
@@ -50,6 +66,7 @@ export class WakeWordListener extends EventEmitter {
   }
 
   stop(): void {
+    this.local?.setListening(false);
     if (!this.process) return;
     this.process.kill("SIGTERM");
     this.process = null;

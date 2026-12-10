@@ -3,4 +3,9 @@ cairosvg
 numpy
 spidev
 opencv-python-headless
+pyserial
+smbus2
+adafruit-blinka
+adafruit-circuitpython-vl53l0x
+vosk
 Flask
