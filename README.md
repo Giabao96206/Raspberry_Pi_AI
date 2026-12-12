@@ -1,303 +1,227 @@
-# Whisplay-AI-Chatbot
+# VIRA — Raspberry Pi AI Assistant
 
-<img src="https://docs.pisugar.com/img/whisplay_logo@4x-8.png" alt="Whisplay AI Chatbot" width="200" />
+Raspberry Pi 4 Model B を中心に開発している音声対話型 AI アシスタントです。
 
-[![Discord](https://img.shields.io/discord/1483017948305297501?logo=discord&logoColor=white&label=Discord&color=5865F2)](https://discord.gg/NMpCMP8RS8)
+[![GitHub](https://img.shields.io/badge/GitHub-Raspberry__Pi__AI-181717?logo=github)](https://github.com/Giabao96206/Raspberry_Pi_AI)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 ## プロジェクト概要
 
-Whisplay-AI-Chatbot は、Raspberry Pi Zero 2W / Raspberry Pi 5 をベースに構築された、ポケットサイズの AI チャットボットデバイスです。
+本プロジェクトは、PiSugar の [Whisplay-AI-Chatbot](https://github.com/PiSugar/whisplay-ai-chatbot) をベースに、Raspberry Pi 4 Model B を主な開発対象として改良した AI アシスタントです。専用の Whisplay HAT に依存しない構成も選択でき、音声認識（ASR）、大規模言語モデル（LLM）、音声合成（TTS）を組み合わせて音声対話を行います。
 
-ボタンを押して話しかけるだけで、AI が音声で応答します。まるで未来の AI 搭載トランシーバーのように、いつでも手軽に AI と会話することができます。
+既存の実装を調査・分析し、音声入出力、ベトナム語のウェイクワード、音楽再生、外部ディスプレイ、カメラ、ロボット連携などの機能を環境に合わせて拡張しています。すべての構成や機能について実機での動作を保証するものではありません。
 
-本プロジェクトでは、音声認識（ASR）、大規模言語モデル（LLM）、音声合成（TTS）などの技術を組み合わせ、自然な音声対話を実現します。
+## 主な機能
 
-### 開発・改良について
+| 機能 | 実装・構成 |
+|---|---|
+| 音声認識 | Gemini、Whisper、whisper.cpp、Sherpa-ONNX、Vosk など |
+| AI 対話 | Gemini、OpenAI、Claude、Ollama など |
+| 音声合成 | Gemini、Saydi、Piper、OpenAI など |
+| 音声による起動 | Sherpa-ONNX を利用したベトナム語の呼びかけ（例：Alo VIRA） |
+| 音声入出力 | ALSA デバイスの指定、外部マイク・Bluetooth スピーカーとの連携 |
+| 音楽再生 | 外部 Music API、ローカルプレーヤー、歌詞表示 |
+| 表示 | Web Display、外部 I2C OLED、Whisplay HAT（任意） |
+| カメラ | 画像取得、対応する AI サービスによる画像解析 |
+| 知識検索 | RAG 用の知識インデックス・検索処理 |
+| ロボット連携 | Arduino、距離センサー、ナビゲーションおよびシミュレーション |
 
-本プロジェクトは、既存の Whisplay-AI-Chatbot のソースコードをベースとして開発しています。
+上記はリポジトリ内に実装や設定項目が存在する機能です。利用には対応するモデル、API、ドライバー、周辺機器などの準備が必要です。
 
-既存のコードをそのまま利用するのではなく、ソースコードの構成や各機能の仕組みを自ら調査・分析し、動作原理を理解したうえで、必要な部分の修正や改良を行っています。
+## 対象ハードウェア
 
-また、既存の実装を参考にしながら、環境に合わせた設定の調整、コードの変更、機能の検証などを自主的に進めています。
+| モデル | 位置付け |
+|---|---|
+| Raspberry Pi 4 Model B | 本プロジェクトの主な開発対象 |
+| Raspberry Pi 5 | 高負荷処理やローカル AI の利用候補。個別検証が必要 |
+| Raspberry Pi Zero 2 W | 元プロジェクトの対象機種。拡張機能の動作は未確認 |
 
-これにより、既存の技術を活用しながら、ソースコードへの理解を深め、独自に開発・改良することを目指しています。
+### Raspberry Pi 4 の推奨構成
 
-### デモ動画
+- Raspberry Pi 4 Model B（RAM 4GB 以上を推奨。用途に応じて調整）
+- Raspberry Pi OS 64-bit（Bookworm を想定）
+- microSD カード 32GB 以上を推奨
+- 安定した USB-C 電源（5V / 3A）および冷却機構
+- ALSA 対応マイク（USB、I2S、対応オーディオ HAT など）
+- Bluetooth または有線スピーカー
+- Wi-Fi または Ethernet
 
-**テスト動画プレイリスト：**
+オプション：Google Voice HAT などのオーディオ機器、I2C OLED（SSD1306）、CSI/USB カメラ、VL53L0X 距離センサー、Arduino。専用ドライバーや配線は各機器の仕様に従ってください。Whisplay HAT および PiSugar バッテリーは必須ではありません。
 
-https://www.youtube.com/playlist?list=PLpTS9YM-tG_mW5H7Xs2EO0qvlAI-Jm1e_
+Pi 4 ではクラウド LLM と軽量なローカル音声認識を組み合わせる構成を推奨します。完全オフラインの処理速度やメモリ使用量はモデルと RAM 容量に依存します。
 
-**セットアップチュートリアル：**
+## システム構成
 
-https://www.youtube.com/watch?v=Nwu2DruSuyI
-
-**オフライン版の構築チュートリアル（Raspberry Pi 5）：**
-
-- https://youtu.be/kFmhSTh167U
-- https://youtu.be/QNbHdJUW6z8
-- https://youtu.be/xGzvFzdBAwc
-
----
-
-## ハードウェア構成
-
-必要なハードウェアは以下のとおりです。
-
-- Raspberry Pi Zero 2W / Raspberry Pi 5
-  - オフライン環境での構築には、Raspberry Pi 5（RAM 8GB）を推奨します。
-- PiSugar Whisplay HAT
-  - LCD ディスプレイ
-  - 内蔵スピーカー
-  - 内蔵マイク
-- PiSugar 3 バッテリー（1200mAh）
-  - Raspberry Pi 5 を使用する場合は、5000mAh の Plus バージョンを推奨します。
-
-## 事前構築済みイメージ
-
-事前構築済みのシステムイメージは、以下のプロジェクト Wiki からダウンロードできます。
-
-https://github.com/PiSugar/whisplay-ai-chatbot/wiki
-
-## ドライバーのインストール
-
-Whisplay HAT を使用する前に、オーディオドライバーをインストールする必要があります。
-
-以下のリポジトリに記載されている手順に従って、必要なドライバーをセットアップしてください。
-
-[Whisplay HAT Repository](https://github.com/PiSugar/whisplay)
-
----
+```mermaid
+flowchart TD
+    A[Microphone / Web Audio] --> B[Wake Word / Audio Capture]
+    B --> C[ASR]
+    C --> D[ChatFlow / LLM]
+    D --> E[TTS]
+    E --> F[Speaker]
+    D --> G[Tools / Plugins]
+    G --> H[Music / Knowledge / Camera / Robot]
+    D --> I[Web Display / OLED]
+```
 
 ## インストール手順
 
-### 1. リポジトリのクローン
+### 1. リポジトリを取得
 
 ```bash
-git clone https://github.com/PiSugar/whisplay-ai-chatbot.git
-cd whisplay-ai-chatbot
+sudo apt update
+sudo apt install -y git curl alsa-utils
+git clone https://github.com/Giabao96206/Raspberry_Pi_AI.git
+cd Raspberry_Pi_AI
 ```
 
-### 2. 依存関係のインストール
+### 2. 依存関係をインストール
 
 ```bash
 bash install_dependencies.sh
 source ~/.bashrc
+node -v
+python3 --version
 ```
 
-`source ~/.bashrc` を実行することで、新しく追加された環境変数を現在のシェルに反映できます。
+既存のインストーラーは Node.js 20 系、Python ライブラリ、SoX、FFmpeg などを準備します。SPI の有効化やシステム Python への pip インストールも行うため、実行前に [install_dependencies.sh](install_dependencies.sh) を確認してください。Node.js 20 は既存スクリプトの指定であり、保守されている Node.js への移行は別途検証が必要です。
 
-**npm レジストリのカスタマイズ：**
+必要に応じて npm レジストリを変更できます（既定値は公式レジストリ）。
 
-すべてのスクリプトは `NPM_REGISTRY` 環境変数に対応しています。
-
-環境変数が設定されていない場合、デフォルトで公式 npm レジストリ（https://registry.npmjs.org）が使用されます。
-
-ミラーサイトを利用する場合は、スクリプトを実行する前に以下のように設定してください。
+### 3. 環境変数を設定
 
 ```bash
-export NPM_REGISTRY="https://registry.npmmirror.com"
-bash install_dependencies.sh
-```
-
-この設定は、`build.sh` および以下の Whisplay CLI コマンドにも適用されます。
-
-- `plugin install`
-- `plugin update`
-- `update`
-
-### 3. 環境変数の設定
-
-以下のコマンドを実行します。
-
-```bash
+cp -n .env.template .env
+chmod 600 .env
 whisplay configure
 ```
 
-このコマンドを実行すると、対話形式の設定ウィザードが起動します。
+または `nano .env` で編集します。既定の ASR / LLM / TTS は test なので、実際のサービスを選択してください。
 
-`.env` ファイルが存在しない場合は、`.env.template` をもとに自動的に作成されます。
+#### Pi 4：Gemini と Web Display を利用する設定例
 
-手動で設定する場合は、以下のコマンドを使用してください。
+```dotenv
+ASR_SERVER=gemini
+LLM_SERVER=gemini
+TTS_SERVER=gemini
+GEMINI_API_KEY=your_api_key
+GEMINI_MODEL=gemini-2.5-flash
 
-```bash
-cp .env.template .env
+WHISPLAY_DEVICE_ENABLED=false
+WHISPLAY_WEB_ENABLED=true
+WHISPLAY_WEB_HOST=127.0.0.1
+WHISPLAY_WEB_PORT=17880
+
+ALSA_INPUT_DEVICE=default
+ALSA_OUTPUT_DEVICE=default
+SERVE_OLLAMA=false
 ```
 
-### 4. プロジェクトのビルド
+既存の同名設定を置き換えてください。API キーは自分で取得し、利用可能なモデル名を確認してください。この例はクラウド API を使用するため、インターネット接続が必要です。API キーを GitHub に公開しないでください。
+
+#### 音声機器の確認
+
+```bash
+arecord -l
+aplay -l
+arecord -L
+aplay -L
+```
+
+必要に応じて ALSA_INPUT_DEVICE と ALSA_OUTPUT_DEVICE を変更します。カード番号は環境によって変わるため固定しないでください。Bluetooth スピーカーは OS 側でペアリングし、PipeWire/PulseAudio などの出力先を設定します（利用可能なら wpctl status で確認）。
+
+### 4. ビルドと起動
 
 ```bash
 bash build.sh
-```
-
-### 5. チャットボットの起動
-
-```bash
 bash run_chatbot.sh
 ```
 
-### 6. システム起動時の自動実行（任意）
-
-Raspberry Pi の起動時にチャットボットを自動実行する場合は、以下のコマンドを実行してください。
+Web Display を有効にした場合は Pi 上のブラウザーで http://127.0.0.1:17880 を開きます。別の PC からは SSH ポートフォワーディングを利用できます。
 
 ```bash
-bash startup.sh
+ssh -L 17880:127.0.0.1:17880 USER@PI_IP
 ```
 
-**注意：**
+PC のブラウザーで同じ URL を開いてください。LAN に公開する場合は WHISPLAY_WEB_HOST と WHISPLAY_WEB_PASSWORD を適切に設定し、無制限にインターネットへ公開しないでください。
 
-この設定を適用すると、グラフィカルインターフェースが無効になり、システムはマルチユーザーモードに切り替わります。
+## オプション機能
 
-ディスプレイ環境を必要としないヘッドレス運用に適した設定です。
+### ベトナム語 Wake Word / ローカル ASR
 
-ログは `chatbot.log` に保存されます。
-
-リアルタイムでログを確認するには、以下のコマンドを実行してください。
-
-```bash
-tail -f chatbot.log
+```dotenv
+WAKE_WORD_ENABLED=true
+WAKE_WORD_ENGINE=sherpa-vi
+WAKE_WORD_VI_PHRASES=Alo VIRA,a lô vira,alo vi ra
+AUTO_LISTENING=false
+SHERPA_ONNX_THREADS=2
 ```
 
----
+Sherpa-ONNX の Python 環境と対応するベトナム語モデルを別途用意し、SHERPA_ONNX_PYTHON、SHERPA_ONNX_MODEL_DIR などを設定します。通常の音声認識もローカル化する場合は ASR_SERVER=sherpa-onnx を選択します。詳細は [.env.template](.env.template) と [実装](src/device/vietnamese-wakeword.ts) を参照してください。
 
-## ソースコード変更後の再ビルド
+### 音楽再生
 
-Node.js のコードを変更した場合、または GitHub から最新のソースコードを取得した場合は、プロジェクトを再ビルドする必要があります。
+MUSIC_API_URL に利用可能な外部 Music API の URL を設定します。API は本リポジトリとは別途準備が必要です。[音楽 API 実装](src/cloud-api/music-api.ts) を参照してください。
 
-```bash
-bash build.sh
-```
+### 外部 OLED / カメラ
 
-Python のコードで `ModuleNotFoundError` が発生した場合や、新しいサードパーティライブラリを追加した場合は、以下のコマンドで Python の依存関係を更新してください。
+OLED を使用する場合は I2C を有効にし、OLED_ENABLED=true、OLED_DRIVER=ssd1306、OLED_I2C_ADDRESS などを設定します。カメラは ENABLE_CAMERA=true で有効化し、OS での認識を事前に確認してください。専用 Whisplay HAT を使用する場合のみ、対応する [ドライバー](https://github.com/PiSugar/whisplay) を準備してください。
 
-```bash
-cd python
-pip install -r requirements.txt --break-system-packages
-```
+### ロボット連携
 
-また、`.env.template` が更新された場合、既存の `.env` ファイルに最新の設定項目を反映するには、以下のコマンドを使用できます。
+[Arduino ファームウェア](arduino/whisplay_robot) と [ナビゲーション処理](python/robot_nav.py) が含まれています。初期検証では ROBOT_SIMULATION=true、ROBOT_MOTOR_ENABLED=false を維持してください。物理機器の動作確認は別途必要です。
+
+## 更新・保守
 
 ```bash
+git pull --ff-only origin main
 bash upgrade-env.sh
+bash build.sh
+bash run_chatbot.sh
 ```
 
-## 環境変数の更新
+既存の .env は事前にバックアップしてください。実行中のプロセスは停止してから再起動します。
 
-環境変数を変更する場合は、以下のコマンドを使用することを推奨します。
+### 自動起動について
 
-```bash
-whisplay configure
-```
+[startup.sh](startup.sh) は systemd の chatbot.service を作成する既存スクリプトですが、現在は $HOME/whisplay-ai-chatbot を固定パスとして使用しています。上記の Raspberry_Pi_AI ディレクトリにクローンした場合は、そのまま実行せず、WorkingDirectory、ExecStart、ログ出力先を実際の絶対パスに変更してください。既存の whisplay-daemon と二重起動しないよう注意してください。GUI の無効化はスクリプト内で選択できます。Bluetooth 音声を利用する場合はユーザーセッションの音声サービスも確認してください。
 
-このコマンドでは、カテゴリごとに `.env` の設定を管理できます。また、`.env` ファイルが存在しない場合は自動的に作成されます。
-
-`.env` ファイルを直接編集することも可能です。
-
-設定を変更した後は、以下のコマンドでチャットボットサービスを再起動してください。
+サービスが適切に設定されている場合：
 
 ```bash
 sudo systemctl restart chatbot.service
+sudo systemctl status chatbot.service
+tail -f chatbot.log
 ```
 
----
+## ソースコード構成
 
-## 追加機能
-
-Whisplay-AI-Chatbot では、以下の追加機能にも対応しています。
-
-### Wake Word（ウェイクワード）
-
-音声による呼び出し機能です。ボタンを押さなくても、特定のキーワードを認識させて AI との対話を開始できます。
-
-[Wake Word の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Wakeword)
-
-### 画像生成（Image Generation）
-
-テキストプロンプトから画像を生成する機能です。
-
-[画像生成機能の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Image-Generation)
-
-### バッテリー残量表示（Battery Level Display）
-
-デバイスのバッテリー残量を LCD ディスプレイに表示する機能です。
-
-[バッテリー残量表示の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Battery-Level-Display)
-
-### データフォルダー（Data Folder）
-
-プロジェクトで使用するデータの保存先やフォルダー構成、不要なデータの削除方法について説明しています。
-
-[データフォルダーの詳細](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Data-Folder)
-
----
-
-## ケース・筐体設計（Enclosure）
-
-Raspberry Pi のモデルに対応したケースの設計データは、以下のリポジトリで公開されています。
-
-- [Whisplay Chatbot Case for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot)
-- [Whisplay Chatbot Case (FDM) for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot-fdm)
-- [Whisplay Chatbot Case (FDM) for Pi5](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot)
-- [Whisplay Chatbot Case (FDM) for Pi5 & LLM8850](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot-llm8850)
-
----
-
-## AI アクセラレータカードへの対応
-
-本プロジェクトでは、AI の処理性能を向上させるため、専用の AI アクセラレータカードにも対応しています。
-
-### LLM8850
-
-LLM8850 を利用した AI 処理の統合に対応しています。
-
-[LLM8850 Integration](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/LLM8850-Integration)
-
-### Raspberry Pi AI HAT+ 2（Hailo-10H）
-
-Hailo-10H を搭載した Raspberry Pi AI HAT+ 2 に対応しています。
-
-[ Raspberry Pi AI HAT+ 2 Integration](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Raspberry-Pi-AI-HAT+-2)
-
----
-
-## 開発目標・対応状況（Goals）
-
-現在、以下の機能への対応を進めています。
-
-| 機能 | 対応状況 |
+| パス | 内容 |
 |---|---|
-| LLM8850 による Whisper 音声認識 | ✅ 対応済み |
-| LLM8850 による MeloTTS 音声合成 | ✅ 対応済み |
-| LLM8850 による Qwen3 LLM API（Tool 非対応） | ✅ 対応済み |
-| LLM8850 による Qwen3-VL マルチモーダル LLM API（Tool 非対応） | ✅ 対応済み |
-| LLM8850 による画像生成 | ✅ 対応済み |
-| Raspberry Pi AI HAT+ 2（Hailo-10H）による Whisper / LLM / VLM | ✅ 対応済み |
-| 話者認識（Speaker Recognition） | 🔄 今後の開発目標 |
+| [src/core/](src/core/) | 対話フロー、知識検索 |
+| [src/cloud-api/](src/cloud-api/) | AI サービス、音楽 API |
+| [src/device/](src/device/) | 音声、表示、ウェイクワード、周辺機器 |
+| [src/plugin/](src/plugin/) | プラグイン、LLM ツール |
+| [python/](python/) | Python ワーカー、カメラ、OLED、ロボット |
+| [web/](web/) | Web Display |
+| [arduino/](arduino/) | Arduino ファームウェア |
+| [test/](test/) | 個別機能のテスト |
+| [.env.template](.env.template) | 設定項目と説明 |
 
-※ 上記の対応状況は、元のプロジェクトに記載されている情報に基づいています。
+## 開発状況と今後の目標
 
----
+Pi 4 における音声対話の安定性、ローカル ASR の軽量化、音声機器との互換性、周辺機器との連携、ローカル処理の性能評価を継続的に改善することを目指しています。
 
-## Star History
+元プロジェクトの LLM8850、Hailo-10H、Pi 5 向けの構成や筐体、事前構築済みイメージについては [PiSugar Wiki](https://github.com/PiSugar/whisplay-ai-chatbot/wiki) を参照してください。これらは VIRA の Pi 4 構成で検証済みという意味ではありません。
 
-本プロジェクトの GitHub Star 数の推移は、以下から確認できます。
+## 参考資料・謝辞
 
-[![Star History Chart](https://api.star-history.com/svg?repos=PiSugar/whisplay-ai-chatbot&type=date)](https://www.star-history.com/#PiSugar/whisplay-ai-chatbot&Date)
+- 元プロジェクト：[PiSugar/whisplay-ai-chatbot](https://github.com/PiSugar/whisplay-ai-chatbot)
+- 元プロジェクトの [セットアップ動画](https://www.youtube.com/watch?v=Nwu2DruSuyI)（VIRA の実機デモではありません）
+- [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx)
 
----
+PiSugar およびオープンソースコミュニティの開発者の皆様に感謝いたします。
 
 ## ライセンス
 
-本プロジェクトは **GPL-3.0 License** のもとで公開されています。
-
-詳細については、以下を参照してください。
-
-[GPL-3.0 License](https://github.com/PiSugar/whisplay-ai-chatbot?tab=GPL-3.0-1-ov-file#readme)
-
----
-
-## 謝辞
-
-本プロジェクトの開発にあたり、Whisplay-AI-Chatbot の既存ソースコードおよび PiSugar が公開している技術資料・ドキュメントを参考にしています。
-
-オープンソースコミュニティと開発者の皆様に感謝いたします。
+本プロジェクトは [GPL-3.0](LICENSE) のもとで公開されています。元プロジェクトのライセンスと著作権表示を尊重します。
