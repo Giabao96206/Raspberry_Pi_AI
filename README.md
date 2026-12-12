@@ -4,164 +4,300 @@
 
 [![Discord](https://img.shields.io/discord/1483017948305297501?logo=discord&logoColor=white&label=Discord&color=5865F2)](https://discord.gg/NMpCMP8RS8)
 
-This is a pocket-sized AI chatbot device built using a Raspberry Pi Zero 2w / 5. Just press the button, speak, and it talks back—like a futuristic walkie-talkie with a mind of its own.
+## プロジェクト概要
 
-Test Video Playlist:
-[https://www.youtube.com/watch?v=lOVA0Gui-4Q](https://www.youtube.com/playlist?list=PLpTS9YM-tG_mW5H7Xs2EO0qvlAI-Jm1e_)
+Whisplay-AI-Chatbot は、Raspberry Pi Zero 2W / Raspberry Pi 5 をベースに構築された、ポケットサイズの AI チャットボットデバイスです。
 
-Tutorial:
-[https://www.youtube.com/watch?v=Nwu2DruSuyI](https://www.youtube.com/watch?v=Nwu2DruSuyI)
+ボタンを押して話しかけるだけで、AI が音声で応答します。まるで未来の AI 搭載トランシーバーのように、いつでも手軽に AI と会話することができます。
 
-Tutorial (offline version build on RPi 5):
+本プロジェクトでは、音声認識（ASR）、大規模言語モデル（LLM）、音声合成（TTS）などの技術を組み合わせ、自然な音声対話を実現します。
 
-[https://youtu.be/kFmhSTh167U](https://youtu.be/kFmhSTh167U)
+### 開発・改良について
 
-[https://youtu.be/QNbHdJUW6z8](https://youtu.be/QNbHdJUW6z8)
+本プロジェクトは、既存の Whisplay-AI-Chatbot のソースコードをベースとして開発しています。
 
-[https://youtu.be/xGzvFzdBAwc](https://youtu.be/xGzvFzdBAwc)
+既存のコードをそのまま利用するのではなく、ソースコードの構成や各機能の仕組みを自ら調査・分析し、動作原理を理解したうえで、必要な部分の修正や改良を行っています。
 
+また、既存の実装を参考にしながら、環境に合わせた設定の調整、コードの変更、機能の検証などを自主的に進めています。
 
-## Hardware
+これにより、既存の技術を活用しながら、ソースコードへの理解を深め、独自に開発・改良することを目指しています。
 
-- Raspberry Pi zero 2w (Recommand RRi 5, 8G RAM for offline build)
-- PiSugar Whisplay HAT (including LCD screen, on-board speaker and microphone)
-- PiSugar 3 1200mAh (Plus version 5000mAh for RPi 5)
+### デモ動画
 
-## Pre-build Image
+**テスト動画プレイリスト：**
 
-- Please find the pre-build images in project wiki: https://github.com/PiSugar/whisplay-ai-chatbot/wiki
+https://www.youtube.com/playlist?list=PLpTS9YM-tG_mW5H7Xs2EO0qvlAI-Jm1e_
 
-## Drivers
+**セットアップチュートリアル：**
 
-You need to firstly install the audio drivers for the Whisplay HAT. Follow the instructions in the [Whisplay HAT repository](https://github.com/PiSugar/whisplay).
+https://www.youtube.com/watch?v=Nwu2DruSuyI
 
-## Installation Steps
+**オフライン版の構築チュートリアル（Raspberry Pi 5）：**
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/PiSugar/whisplay-ai-chatbot.git
-   cd whisplay-ai-chatbot
-   ```
-2. Install dependencies:
-   ```bash
-   bash install_dependencies.sh
-   source ~/.bashrc
-   ```
-   Running `source ~/.bashrc` is necessary to load the new environment variables.
+- https://youtu.be/kFmhSTh167U
+- https://youtu.be/QNbHdJUW6z8
+- https://youtu.be/xGzvFzdBAwc
 
-   **Custom npm registry:** All scripts respect the `NPM_REGISTRY` environment variable. If not set, the official npm registry (`https://registry.npmjs.org`) is used. To use a mirror (e.g. in China), export it before running any script:
-   ```bash
-   export NPM_REGISTRY="https://registry.npmmirror.com"
-   bash install_dependencies.sh
-   ```
-   This also applies to `build.sh` and all `whisplay` CLI commands (`plugin install`, `plugin update`, `update`, etc.).
+---
 
-3. Configure environment variables:
-   ```bash
-   whisplay configure
-   ```
-   This command opens an interactive config wizard. If `.env` does not exist yet, it will be created automatically from `.env.template`.
-   You can still use the manual method if you prefer:
-   ```bash
-   cp .env.template .env
-   ```
-4. Build the project:
-   ```bash
-   bash build.sh
-   ```
-5. Start the chatbot service:
-   ```bash
-   bash run_chatbot.sh
-   ```
-6. Optionally, set up the chatbot service to start on boot:
-   ```bash
-   bash startup.sh
-   ```
-   Please note that this will disable the graphical interface and set the system to multi-user mode, which is suitable for headless operation.
-   You can find the output logs at `chatbot.log`. Running `tail -f chatbot.log` will also display the logs in real-time.
+## ハードウェア構成
 
-## Build After Code Changes
+必要なハードウェアは以下のとおりです。
 
-If you make changes to the node code or just pull the new code from this repository, you need to rebuild the project. You can do this by running:
+- Raspberry Pi Zero 2W / Raspberry Pi 5
+  - オフライン環境での構築には、Raspberry Pi 5（RAM 8GB）を推奨します。
+- PiSugar Whisplay HAT
+  - LCD ディスプレイ
+  - 内蔵スピーカー
+  - 内蔵マイク
+- PiSugar 3 バッテリー（1200mAh）
+  - Raspberry Pi 5 を使用する場合は、5000mAh の Plus バージョンを推奨します。
+
+## 事前構築済みイメージ
+
+事前構築済みのシステムイメージは、以下のプロジェクト Wiki からダウンロードできます。
+
+https://github.com/PiSugar/whisplay-ai-chatbot/wiki
+
+## ドライバーのインストール
+
+Whisplay HAT を使用する前に、オーディオドライバーをインストールする必要があります。
+
+以下のリポジトリに記載されている手順に従って、必要なドライバーをセットアップしてください。
+
+[Whisplay HAT Repository](https://github.com/PiSugar/whisplay)
+
+---
+
+## インストール手順
+
+### 1. リポジトリのクローン
 
 ```bash
-bash build.sh
+git clone https://github.com/PiSugar/whisplay-ai-chatbot.git
+cd whisplay-ai-chatbot
 ```
 
-If If you encounter `ModuleNotFoundError` or there's new third-party libraries to the python code, please run the following command to update the dependencies for python:
-```
-cd python
-pip install -r requirements.txt --break-system-packages
-```
-
-The env template may be updated from time to time. If you want to upgrade your existing `.env` file based on the latest `.env.template`, you can run the following command:
+### 2. 依存関係のインストール
 
 ```bash
-bash upgrade-env.sh
+bash install_dependencies.sh
+source ~/.bashrc
 ```
 
-## Update Environment Variables
+`source ~/.bashrc` を実行することで、新しく追加された環境変数を現在のシェルに反映できます。
 
-The recommended way to update environment variables is:
+**npm レジストリのカスタマイズ：**
+
+すべてのスクリプトは `NPM_REGISTRY` 環境変数に対応しています。
+
+環境変数が設定されていない場合、デフォルトで公式 npm レジストリ（https://registry.npmjs.org）が使用されます。
+
+ミラーサイトを利用する場合は、スクリプトを実行する前に以下のように設定してください。
+
+```bash
+export NPM_REGISTRY="https://registry.npmmirror.com"
+bash install_dependencies.sh
+```
+
+この設定は、`build.sh` および以下の Whisplay CLI コマンドにも適用されます。
+
+- `plugin install`
+- `plugin update`
+- `update`
+
+### 3. 環境変数の設定
+
+以下のコマンドを実行します。
 
 ```bash
 whisplay configure
 ```
 
-This lets you manage `.env` by category and will create the file automatically if it is missing.
+このコマンドを実行すると、対話形式の設定ウィザードが起動します。
 
-You can also edit `.env` directly if you prefer. After making changes, please restart the chatbot service with:
+`.env` ファイルが存在しない場合は、`.env.template` をもとに自動的に作成されます。
+
+手動で設定する場合は、以下のコマンドを使用してください。
+
+```bash
+cp .env.template .env
+```
+
+### 4. プロジェクトのビルド
+
+```bash
+bash build.sh
+```
+
+### 5. チャットボットの起動
+
+```bash
+bash run_chatbot.sh
+```
+
+### 6. システム起動時の自動実行（任意）
+
+Raspberry Pi の起動時にチャットボットを自動実行する場合は、以下のコマンドを実行してください。
+
+```bash
+bash startup.sh
+```
+
+**注意：**
+
+この設定を適用すると、グラフィカルインターフェースが無効になり、システムはマルチユーザーモードに切り替わります。
+
+ディスプレイ環境を必要としないヘッドレス運用に適した設定です。
+
+ログは `chatbot.log` に保存されます。
+
+リアルタイムでログを確認するには、以下のコマンドを実行してください。
+
+```bash
+tail -f chatbot.log
+```
+
+---
+
+## ソースコード変更後の再ビルド
+
+Node.js のコードを変更した場合、または GitHub から最新のソースコードを取得した場合は、プロジェクトを再ビルドする必要があります。
+
+```bash
+bash build.sh
+```
+
+Python のコードで `ModuleNotFoundError` が発生した場合や、新しいサードパーティライブラリを追加した場合は、以下のコマンドで Python の依存関係を更新してください。
+
+```bash
+cd python
+pip install -r requirements.txt --break-system-packages
+```
+
+また、`.env.template` が更新された場合、既存の `.env` ファイルに最新の設定項目を反映するには、以下のコマンドを使用できます。
+
+```bash
+bash upgrade-env.sh
+```
+
+## 環境変数の更新
+
+環境変数を変更する場合は、以下のコマンドを使用することを推奨します。
+
+```bash
+whisplay configure
+```
+
+このコマンドでは、カテゴリごとに `.env` の設定を管理できます。また、`.env` ファイルが存在しない場合は自動的に作成されます。
+
+`.env` ファイルを直接編集することも可能です。
+
+設定を変更した後は、以下のコマンドでチャットボットサービスを再起動してください。
 
 ```bash
 sudo systemctl restart chatbot.service
 ```
 
-## More Features
+---
 
-**[Wake Word](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Wakeword)** for hands-free interaction.
+## 追加機能
 
-**[Image Generation](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Image-Generation)** for generating images from text prompts.
+Whisplay-AI-Chatbot では、以下の追加機能にも対応しています。
 
-**[Battery Level Display](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Battery-Level-Display)** for installation instructions.
+### Wake Word（ウェイクワード）
 
-**[Data Folder](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Data-Folder)** for details on sub-folder layout and cleanup options.
+音声による呼び出し機能です。ボタンを押さなくても、特定のキーワードを認識させて AI との対話を開始できます。
 
-## Enclosure
+[Wake Word の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Wakeword)
 
-[Whisplay Chatbot Case for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot)
+### 画像生成（Image Generation）
 
-[Whisplay Chatbot Case (FDM) for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot-fdm)
+テキストプロンプトから画像を生成する機能です。
 
-[Whisplay Chatbot Case (FDM) for Pi5](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot)
+[画像生成機能の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Image-Generation)
 
-[Whisplay Chatbot Case (FDM) for Pi5 & LLM8850](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot-llm8850)
+### バッテリー残量表示（Battery Level Display）
 
-## AI Accelerator Card Support
+デバイスのバッテリー残量を LCD ディスプレイに表示する機能です。
 
-[LLM8850](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/LLM8850-Integration)
+[バッテリー残量表示の設定方法](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Battery-Level-Display)
 
-[Raspberry Pi AI HAT+ 2 (Hailo-10H)](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Raspberry-Pi-AI-HAT+-2)
+### データフォルダー（Data Folder）
 
-## Goals
+プロジェクトで使用するデータの保存先やフォルダー構成、不要なデータの削除方法について説明しています。
 
-- Support LLM8850 whisper ✅
-- Support LLM8850 melottsTTS ✅
-- Support LLM8850 Qwen3 llm api (not support tool) ✅
-- Support LLM8850 Qwen3-VL multimodal llm api (not support tool) ✅ 
-- Support LLM8850 image generation ✅
-- Suppprt Raspberry Pi AI Hat+2 (Hailo-10H) whisper, llm, vlm ✅
-- Support speaker recognition
+[データフォルダーの詳細](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Data-Folder)
+
+---
+
+## ケース・筐体設計（Enclosure）
+
+Raspberry Pi のモデルに対応したケースの設計データは、以下のリポジトリで公開されています。
+
+- [Whisplay Chatbot Case for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot)
+- [Whisplay Chatbot Case (FDM) for Pi02](https://github.com/PiSugar/suit-cases/tree/main/pisugar3-whisplay-chatbot-fdm)
+- [Whisplay Chatbot Case (FDM) for Pi5](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot)
+- [Whisplay Chatbot Case (FDM) for Pi5 & LLM8850](https://github.com/PiSugar/suit-cases/tree/main/pi5-whisplay-chatbot-llm8850)
+
+---
+
+## AI アクセラレータカードへの対応
+
+本プロジェクトでは、AI の処理性能を向上させるため、専用の AI アクセラレータカードにも対応しています。
+
+### LLM8850
+
+LLM8850 を利用した AI 処理の統合に対応しています。
+
+[LLM8850 Integration](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/LLM8850-Integration)
+
+### Raspberry Pi AI HAT+ 2（Hailo-10H）
+
+Hailo-10H を搭載した Raspberry Pi AI HAT+ 2 に対応しています。
+
+[ Raspberry Pi AI HAT+ 2 Integration](https://github.com/PiSugar/whisplay-ai-chatbot/wiki/Raspberry-Pi-AI-HAT+-2)
+
+---
+
+## 開発目標・対応状況（Goals）
+
+現在、以下の機能への対応を進めています。
+
+| 機能 | 対応状況 |
+|---|---|
+| LLM8850 による Whisper 音声認識 | ✅ 対応済み |
+| LLM8850 による MeloTTS 音声合成 | ✅ 対応済み |
+| LLM8850 による Qwen3 LLM API（Tool 非対応） | ✅ 対応済み |
+| LLM8850 による Qwen3-VL マルチモーダル LLM API（Tool 非対応） | ✅ 対応済み |
+| LLM8850 による画像生成 | ✅ 対応済み |
+| Raspberry Pi AI HAT+ 2（Hailo-10H）による Whisper / LLM / VLM | ✅ 対応済み |
+| 話者認識（Speaker Recognition） | 🔄 今後の開発目標 |
+
+※ 上記の対応状況は、元のプロジェクトに記載されている情報に基づいています。
+
+---
 
 ## Star History
 
-<a href="https://www.star-history.com/?type=date&legend=bottom-right&repos=PiSugar%2Fwhisplay-ai-chatbot">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=PiSugar/whisplay-ai-chatbot&type=date&theme=dark&legend=bottom-right&sealed_token=qh8DsHclm3F5H5B-kVItLNLMfrQ7XvXz_FNeb-nkoWNum29wiXwfufXp9oMAOmAkM6rjclSHyqsq3VvQa3KoMw8r8UWcws67k8vP6s7eb7aBzD2g0TOThYI-OrqSd46oYQhE2jFJEntQpY9nM3sH95g1bLWeWeyUAjO3-T3uEc7cb1qfMzk_FKT7tD04" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=PiSugar/whisplay-ai-chatbot&type=date&legend=bottom-right&sealed_token=qh8DsHclm3F5H5B-kVItLNLMfrQ7XvXz_FNeb-nkoWNum29wiXwfufXp9oMAOmAkM6rjclSHyqsq3VvQa3KoMw8r8UWcws67k8vP6s7eb7aBzD2g0TOThYI-OrqSd46oYQhE2jFJEntQpY9nM3sH95g1bLWeWeyUAjO3-T3uEc7cb1qfMzk_FKT7tD04" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=PiSugar/whisplay-ai-chatbot&type=date&legend=bottom-right&sealed_token=qh8DsHclm3F5H5B-kVItLNLMfrQ7XvXz_FNeb-nkoWNum29wiXwfufXp9oMAOmAkM6rjclSHyqsq3VvQa3KoMw8r8UWcws67k8vP6s7eb7aBzD2g0TOThYI-OrqSd46oYQhE2jFJEntQpY9nM3sH95g1bLWeWeyUAjO3-T3uEc7cb1qfMzk_FKT7tD04" />
- </picture>
-</a>
+本プロジェクトの GitHub Star 数の推移は、以下から確認できます。
 
-## License
+[![Star History Chart](https://api.star-history.com/svg?repos=PiSugar/whisplay-ai-chatbot&type=date)](https://www.star-history.com/#PiSugar/whisplay-ai-chatbot&Date)
 
-[GPL-3.0](https://github.com/PiSugar/whisplay-ai-chatbot?tab=GPL-3.0-1-ov-file#readme)
+---
+
+## ライセンス
+
+本プロジェクトは **GPL-3.0 License** のもとで公開されています。
+
+詳細については、以下を参照してください。
+
+[GPL-3.0 License](https://github.com/PiSugar/whisplay-ai-chatbot?tab=GPL-3.0-1-ov-file#readme)
+
+---
+
+## 謝辞
+
+本プロジェクトの開発にあたり、Whisplay-AI-Chatbot の既存ソースコードおよび PiSugar が公開している技術資料・ドキュメントを参考にしています。
+
+オープンソースコミュニティと開発者の皆様に感謝いたします。
