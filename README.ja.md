@@ -1,6 +1,6 @@
 # VIRA — Raspberry Pi AI Assistant
 
-[English](README.md) | **日本語**
+**日本語** | [English](README.en.md)
 
 Raspberry Pi 4 Model B を中心に開発している音声対話型 AI アシスタントです。
 
