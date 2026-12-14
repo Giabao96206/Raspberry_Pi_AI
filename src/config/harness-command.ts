@@ -821,6 +821,12 @@ const readSkillTool: LLMTool = {
 };
 
 export const addHarnessCommandTools = (tools: LLMTool[]): void => {
+  // The legacy shell tool can write files and has no human approval boundary.
+  // Never expose it alongside the inspected/confirmed system-control mode.
+  if (process.env.SYSTEM_INSPECTION_ENABLED === "true") {
+    console.log("[HarnessCommand] Replaced by restricted system tools.");
+    return;
+  }
   if (!parseBoolEnv("HARNESS_COMMAND_TOOL_ENABLED")) {
     console.log("[HarnessCommand] Command tool disabled.");
     return;

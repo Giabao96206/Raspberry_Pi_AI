@@ -1,10 +1,11 @@
+import { startGmailNotifications } from "../cloud-api/gmail-notifications";
 import { waitForWakeMicrophone } from "../device/vietnamese-wakeword";
 import {
   getCurrentTimeTag,
   getRecordFileDurationMs,
   splitSentences,
 } from "./../utils/index";
-import { display, onTextInput } from "../device/display";
+import { display, onTextInput, getCurrentStatus, controlOled } from "../device/display";
 import { recognizeAudio, ttsProcessor } from "../cloud-api/server";
 import { isImMode } from "../cloud-api/llm";
 import { DEFAULT_EMOJI, extractEmojis } from "../utils";
@@ -21,9 +22,14 @@ import { flowStates } from "./chat-flow/states";
 import { submitTextInput } from "./chat-flow/text-input";
 import { ChatFlowContext, FlowName } from "./chat-flow/types";
 import { playWakeupChime } from "../device/audio";
-import { stopMusicPlayback, isMusicPlaying } from "../device/music-player";
+import { robotNavigationService } from "../device/robot-navigation";
+import { stopMusicPlayback, isMusicPlaying, pauseMusicForConversation, hasPausedMusic, talkOverMusic } from "../device/music-player";
 import { startReminders } from "../config/reminders";
 import type { Status } from "../device/display";
+import { cancelSystemAction, type SystemActionRequest } from "../config/system-tools";
+import { attachDeviceFeatureHost, deviceTasks, deviceTasksEnabled } from "../config/device-features";
+import type { TaskEvent } from "./device-tasks";
+import { resetCameraModeControl } from "./chat-flow/camera-mode";
 
 dotEnv.config();
 
@@ -57,6 +63,19 @@ class ChatFlow implements ChatFlowContext {
   pendingExternalEmoji: string = "";
   pendingExternalImageUrl: string = "";
   pendingExternalChime = false;
+  pendingGmailMessageId?: string;
+  handleGmailNotificationReply?: (text: string) => boolean;
+  cancelGmailNotification?: () => void;
+  pendingSystemAction?: SystemActionRequest;
+  handleSystemConfirmationReply?: (text: string) => boolean;
+  cancelSystemConfirmation?: () => void;
+  pendingDeviceTaskEvent?: TaskEvent;
+  handleDeviceTaskReply?: (text: string) => boolean;
+  cancelDeviceTaskEvent?: () => void;
+  private cameraFeatureOpen = false;
+  private stopDeviceFeatures: () => void = () => {};
+  private deviceTaskTimer?: NodeJS.Timeout;
+  private stopGmailNotifications: () => void = () => {};
   lastUserRequest?: { text: string; at: number };
   pendingApprovalRequest: WhisplayIMApprovalRequest | null = null;
   currentExternalEmoji: string = "";
@@ -110,11 +129,46 @@ class ChatFlow implements ChatFlowContext {
 
     const stopAutoListening = () => {
       this.autoListeningStopped = true;
+      this.stopGmailNotifications();
+      this.cancelGmailNotification?.();
+      this.cancelSystemConfirmation?.();
+      this.cancelDeviceTaskEvent?.();
+      clearInterval(this.deviceTaskTimer);
+      this.stopDeviceFeatures();
+      cancelSystemAction(this.pendingSystemAction);
       clearTimeout(this.autoListenTimer);
     };
     process.once("SIGINT", stopAutoListening);
     process.once("SIGTERM", stopAutoListening);
     this.transitionTo("sleep");
+    if (deviceTasksEnabled()) {
+      this.stopDeviceFeatures = attachDeviceFeatureHost({
+        oledAvailable: process.env.OLED_ENABLED === "true",
+        oled: value => controlOled(value),
+        cameraAvailable: this.enableCamera,
+        camera: async open => {
+          if (open && !this.enableCamera) throw new Error("Camera chưa được bật trong cấu hình thiết bị.");
+          resetCameraModeControl();
+          this.cameraFeatureOpen = open;
+          display({ camera_mode: open });
+          if (this.currentFlowName === "camera") this.transitionTo("sleep");
+          return open ? "Đã gửi yêu cầu mở chế độ xem camera. Chưa chụp hoặc tải ảnh lên mạng." : "Đã đóng chế độ xem camera.";
+        },
+        stopMusic: async () => {
+          this.enterMusicAfterAnswer = false; this.musicDisplayText = "";
+          stopMusicPlayback(); if (this.currentFlowName === "music") this.transitionTo("sleep");
+          return "Đã dừng phát nhạc.";
+        },
+        battery: () => getCurrentStatus().battery_level,
+      });
+      this.deviceTaskTimer = setInterval(() => {
+        void deviceTasks.tick().catch(() => console.warn("[DeviceTasks] Scheduler failed."));
+        if (this.autoListeningStopped || !["sleep", "image"].includes(this.currentFlowName)) return;
+        const event = deviceTasks.nextEvent();
+        if (event) { this.pendingDeviceTaskEvent = event; this.transitionTo("device_task_event"); }
+      }, 500);
+      this.deviceTaskTimer.unref();
+    }
     startReminders(() => ["sleep", "music", "image"].includes(this.currentFlowName), (text) => {
       this.pendingExternalReply = text;
       this.pendingExternalEmoji = "⏰";
@@ -122,6 +176,11 @@ class ChatFlow implements ChatFlowContext {
       this.pendingExternalChime = true;
       this.transitionTo("external_answer");
     });
+
+    this.stopGmailNotifications = startGmailNotifications(
+      () => !this.autoListeningStopped && ["sleep", "image"].includes(this.currentFlowName) && !this.pendingApprovalRequest,
+      id => { this.pendingGmailMessageId = id; this.transitionTo("gmail_notification"); },
+    );
 
     const wakeEnabled = (process.env.WAKE_WORD_ENABLED || "").toLowerCase();
     if (wakeEnabled === "true") {
@@ -243,12 +302,25 @@ class ChatFlow implements ChatFlowContext {
 
   transitionTo = (flowName: FlowName): void => {
     clearTimeout(this.autoListenTimer);
+    if (flowName === "listening") {
+      robotNavigationService.stopActiveMotion();
+    }
+    if (this.currentFlowName === "device_task_event" && flowName !== "device_task_event") this.cancelDeviceTaskEvent?.();
+    if (this.currentFlowName === "system_confirmation" && flowName !== "system_confirmation") this.cancelSystemConfirmation?.();
+    if (flowName !== "system_confirmation" && this.pendingSystemAction) {
+      cancelSystemAction(this.pendingSystemAction);
+      this.pendingSystemAction = undefined;
+    }
+    if (this.currentFlowName === "gmail_notification" && flowName !== "gmail_notification") this.cancelGmailNotification?.();
     this.wakeWordListener?.setListening(flowName === "sleep" || flowName === "image");
+    if (["sleep", "image"].includes(flowName) && hasPausedMusic()) flowName = "music";
     if (flowName !== "music" && (isMusicPlaying() || flowName === "listening" || flowName === "wake_listening")) {
-      stopMusicPlayback();
+      pauseMusicForConversation();
     }
     console.log(`[${getCurrentTimeTag()}] switch to:`, flowName);
     this.stateMachine.transitionTo(flowName);
+    if (flowName === "answer") talkOverMusic();
+    if (this.cameraFeatureOpen && ["sleep", "image"].includes(flowName)) display({ camera_mode: true });
     display({ text_input_enabled: true });
     if (!this.autoListeningStopped && (flowName === "sleep" || flowName === "image") &&
         process.env.AUTO_LISTENING === "true" && process.env.WAKE_WORD_ENABLED !== "true") {
@@ -261,7 +333,10 @@ class ChatFlow implements ChatFlowContext {
   isAnswerFlow = (): boolean => {
     return (
       this.currentFlowName === "answer" ||
-      this.currentFlowName === "external_answer"
+      this.currentFlowName === "external_answer" ||
+      this.currentFlowName === "gmail_notification" ||
+      this.currentFlowName === "system_confirmation"
+      || this.currentFlowName === "device_task_event"
     );
   };
 
@@ -455,7 +530,9 @@ class ChatFlow implements ChatFlowContext {
 
   streamExternalReply = async (text: string, emoji?: string): Promise<void> => {
     const answerId = this.answerId;
-    const isCurrent = () => this.currentFlowName === "external_answer" && this.answerId === answerId;
+    const flow = this.currentFlowName;
+    const isCurrent = () => ["external_answer", "gmail_notification", "system_confirmation", "device_task_event"].includes(flow) &&
+      this.currentFlowName === flow && this.answerId === answerId;
     if (!text) {
       this.streamResponser.endPartial();
       return;
@@ -482,6 +559,9 @@ class ChatFlow implements ChatFlowContext {
   };
 
   startWakeSession = (): void => {
+    // Only an actual wake event interrupts motion. Re-arming VAD after an
+    // answer or a no-speech window must let an accepted plan continue.
+    robotNavigationService.stopActiveMotion();
     this.wakeSessionActive = true;
     this.wakeSessionStartAt = Date.now();
     this.wakeSessionLastSpeechAt = this.wakeSessionStartAt;

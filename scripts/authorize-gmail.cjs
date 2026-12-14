@@ -13,6 +13,7 @@ const scope = scopes.join(" ");
 const memoryDir = path.resolve(process.env.MEMORY_DIR || "data/memory");
 const clientFile = path.resolve(process.env.GMAIL_CLIENT_FILE || path.join(memoryDir, "gmail-client.json"));
 const tokenFile = path.resolve(process.env.GMAIL_TOKEN_FILE || path.join(memoryDir, "gmail-token.json"));
+const { gmailFetch } = require("../dist/cloud-api/gmail-fetch");
 const port = Number(process.env.GMAIL_OAUTH_PORT || "8765");
 
 async function main() {
@@ -52,6 +53,10 @@ async function main() {
   let received = false;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, redirect);
+    if (url.pathname === "/") {
+      res.writeHead(302, { Location: authorization.toString(), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
+      return;
+    }
     if (url.pathname !== "/oauth/callback" || url.searchParams.get("state") !== state || received) {
       res.writeHead(404).end();
       return;
@@ -79,7 +84,7 @@ async function main() {
   }
   if (!code) throw new Error("Chưa nhận được quyền Gmail.");
 
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await gmailFetch("https://oauth2.googleapis.com/token", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
     body: new URLSearchParams({
       client_id: client.client_id,

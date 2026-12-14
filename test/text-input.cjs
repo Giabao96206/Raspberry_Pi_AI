@@ -15,7 +15,7 @@ stub('../dist/device/audio',{
   recordAudioManually:()=>({result:recordResult,stop:noop}),recordFileFormat:'wav',
   playWakeupChime:()=>new Promise(resolve=>{chimeDone=resolve;}),
 });
-stub('../dist/device/music-player',{stopMusicPlayback:()=>stops.push('music')});
+stub('../dist/device/music-player',{stopMusicPlayback:()=>stops.push('music'),pauseMusicForConversation:()=>stops.push('music'),hasPausedMusic:()=>false});
 stub('../dist/core/chat-flow/camera-mode',{resetCameraModeControl:()=>stops.push('camera')});
 stub('../dist/cloud-api/server',{});
 stub('../dist/cloud-api/llm',{isImMode:false});
@@ -52,6 +52,38 @@ test('typed questions replace speech, music and other active flows',()=>{
 test('empty input does not interrupt anything',()=>{
   const ctx=context('music');submitTextInput(ctx,' ');
   assert.equal(ctx.answerId,10);assert.deepEqual(stops,[]);assert.equal(ctx.currentFlowName,'music');
+});
+
+test('a direct typed system confirmation is consumed before interrupting the current flow',()=>{
+  const ctx=context('system_confirmation');const replies=[];
+  ctx.handleSystemConfirmationReply=text=>{replies.push(text);return text==='Xác nhận thực hiện';};
+  submitTextInput(ctx,'Xác nhận thực hiện');assert.deepEqual(replies,['Xác nhận thực hiện']);
+  assert.equal(ctx.answerId,10);assert.equal(ctx.currentFlowName,'system_confirmation');assert.deepEqual(stops,[]);
+  submitTextInput(ctx,'Nhiệt độ CPU bao nhiêu');assert.equal(ctx.answerId,11);assert.equal(ctx.currentFlowName,'answer');
+});
+
+test('a model proposal finishes the answer and enters local confirmation without executing',async()=>{
+  const saved={...process.env};process.env.SYSTEM_INSPECTION_ENABLED='true';process.env.SYSTEM_CONTROL_ENABLED='true';process.env.WHISPLAY_WEB_ENABLED='false';
+  const {stageSystemAction,cancelSystemAction}=require('../dist/config/system-tools');
+  const server=require('../dist/cloud-api/server');
+  const memory=require('../dist/config/local-memory');
+  const images=require('../dist/utils/image');
+  const oldServer={...server},oldMemory={...memory},oldImages={...images};
+  let ctx;
+  try{
+    Object.assign(memory,{prepareMemoryPrompt:async()=>'',withMemoryTurn:(_text,_isCurrent,run)=>run(),autoSaveExchange:()=>{}});
+    Object.assign(images,{clearPendingCapturedImgForChat:()=>{},getLatestDisplayImg:()=>''});
+    server.chatWithLLMStream=async(_prompt,_partial,end)=>{stageSystemAction({action:'reboot'});end();};
+    ctx=context('answer');Object.assign(ctx,{knowledgePrompts:[],resetToolCallDisplay:()=>{},updateAnswerDisplayText:()=>{},
+      streamResponser:{partial:()=>{},endPartial:()=>{},getPlayEndPromise:()=>Promise.resolve(),stop:()=>{}}});
+    flowStates.answer(ctx);await tick();await tick();
+    assert.equal(ctx.currentFlowName,'system_confirmation');assert.equal(ctx.pendingSystemAction.action,'reboot');
+    assert.equal(ctx.enterMusicAfterAnswer,false);
+  }finally{
+    cancelSystemAction(ctx?.pendingSystemAction);
+    for(const [object,old]of [[server,oldServer],[memory,oldMemory],[images,oldImages]]){for(const key of Object.keys(object))delete object[key];Object.assign(object,old);}
+    for(const key of Object.keys(process.env))if(!(key in saved))delete process.env[key];Object.assign(process.env,saved);
+  }
 });
 
 test('late manual recording success or failure cannot replace the typed question',async()=>{

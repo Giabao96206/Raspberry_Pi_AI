@@ -80,7 +80,7 @@ test('OpenAI summarizes email without tools and strips the turn from persistent 
   let unrelatedToolCalls = 0;
   stub('../dist/utils/image', { hasPendingCapturedImgForChat: () => false });
   stub('../dist/config/llm-tools', {
-    llmTools: [gmail],
+    llmTools: [gmail, {type: "function", function: {name: "createReminder", parameters: {}}}],
     llmFuncMap: { readGmail: gmail.func, createReminder: async () => { unrelatedToolCalls++; } },
   });
   stub('../dist/cloud-api/openai/openai', {
@@ -100,6 +100,8 @@ test('OpenAI summarizes email without tools and strips the turn from persistent 
   await run(text, () => chatWithLLMStream([{role: 'user', content: text}], chunk => reply.push(chunk), () => {}));
   assert.match(reply.join(''), /SUMMARY-MARKER/);
   assert.equal(unrelatedToolCalls, 0);
+  assert.deepEqual(requests[0].tools.map(t=>t.function.name), ['readGmail']);
+  assert.deepEqual(requests[0].tool_choice, {type:'function',function:{name:'readGmail'}});
   assert.equal(requests[1].tools, undefined);
   assert.match(JSON.stringify(requests[1].messages), new RegExp(marker));
   await chatWithLLMStream([{role: 'user', content: 'Chào Robot'}], () => {}, () => {});
@@ -130,4 +132,28 @@ test('HTTP login protects the WebSocket carrying the chat and speech', async t =
   const allowed = new WebSocket(`ws://${host}/ws`, {headers: {Cookie: cookie, Origin: address}});
   t.after(() => allowed.terminate());
   await once(allowed, 'open');
+});
+
+
+test('sender lookup requests only From metadata, without subject, snippet or mail body fields',async()=>{
+ const {readGmailSender}=require('../dist/cloud-api/gmail-read');
+ const before=apiRequests.length;
+ assert.equal(await readGmailSender('abc',AbortSignal.timeout(1000)),'Teacher');
+ const call=apiRequests[before];assert.equal(call.url.searchParams.get('format'),'metadata');
+ assert.deepEqual(call.url.searchParams.getAll('metadataHeaders'),['From']);
+ assert.equal(call.url.searchParams.get('fields'),'payload(headers)');
+});
+
+test('sender labels handle service names, addresses and Vietnamese MIME headers',()=>{
+ const {formatMailSender}=require('../dist/utils/mail-sender');
+ for(const [from,label]of [
+  ['Facebook <notification@facebookmail.com>','Facebook'],
+  ['"OpenAI" <noreply@email.openai.com>','OpenAI'],
+  ['person@gmail.com','person@gmail.com'],
+  ['<person@gmail.com>','person@gmail.com'],
+  ['=?UTF-8?B?'+Buffer.from('Nguyễn Văn An').toString('base64')+'?= <an@gmail.com>','Nguyễn Văn An'],
+  ['=?UTF-8?Q?Nguy=E1=BB=85n_V=C4=83n_An?= <an@gmail.com>','Nguyễn Văn An'],
+  ['=?unknown?B?AA==?= <fallback@gmail.com>','fallback@gmail.com'],
+  ['',''],
+ ])assert.equal(formatMailSender(from),label);
 });

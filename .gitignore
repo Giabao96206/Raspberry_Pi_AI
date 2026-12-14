@@ -28,3 +28,4 @@ __pycache__
 .env.*.local
 gmail-client.json
 gmail-token.json
+gmail-pubsub-credentials.json

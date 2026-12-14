@@ -28,7 +28,7 @@ function clearLiveCamera() {
 }
 
 function shouldShowLiveCamera() {
-  return !document.hidden && ["mapping", "navigating", "blocked"].includes(snapshot.status?.mode);
+  return !document.hidden && ["mapping", "navigating", "motion_sequence", "blocked"].includes(snapshot.status?.mode);
 }
 
 async function refreshLiveCamera() {

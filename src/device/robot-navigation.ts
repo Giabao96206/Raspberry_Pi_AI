@@ -1,8 +1,10 @@
 import { ChildProcessWithoutNullStreams, spawn } from "child_process";
 import path from "path";
+import { validateMotionPlan } from "./robot-motion";
 import readline from "readline";
 
 type RobotCommand =
+  | "motion_sequence"
   | "status"
   | "map"
   | "start_mapping"
@@ -21,6 +23,9 @@ export class RobotNavigationService {
   private process: ChildProcessWithoutNullStreams | null = null;
   private pending = new Map<number, PendingRequest>();
   private sequence = 0;
+  private motionActive = false;
+  private motionPending = 0;
+  private motionGeneration = 0;
   private starting: Promise<void> | null = null;
 
   private async ensureStarted(): Promise<void> {
@@ -113,8 +118,11 @@ export class RobotNavigationService {
     if (!request) return false;
     this.pending.delete(Number(response.id));
     clearTimeout(request.timer);
-    if (response.ok) request.resolve(response.result);
-    else request.reject(new Error(response.error || "Robot command failed"));
+    if (response.ok) {
+      const mode = response.result?.status?.mode ?? response.result?.mode;
+      if (typeof mode === "string") this.motionActive = mode === "motion_sequence";
+      request.resolve(response.result);
+    } else request.reject(new Error(response.error || "Robot command failed"));
     return false;
   }
 
@@ -130,6 +138,8 @@ export class RobotNavigationService {
   }
 
   private failAll(error: Error): void {
+    this.motionActive = false;
+    this.motionGeneration++;
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
       request.reject(error);
@@ -141,8 +151,11 @@ export class RobotNavigationService {
     command: RobotCommand,
     payload: Record<string, unknown> = {},
     timeoutMs?: number,
+    isCurrent = () => true,
   ): Promise<any> {
+    if (!isCurrent()) throw new Error("Robot request is no longer current");
     await this.ensureStarted();
+    if (!isCurrent()) throw new Error("Robot request is no longer current");
     if (!this.process || this.process.killed) {
       throw new Error("Robot navigation worker is not running");
     }
@@ -171,6 +184,23 @@ export class RobotNavigationService {
     });
   }
 
+  runMotionPlan(
+    steps: unknown,
+    repeat: unknown,
+    isCurrent: () => boolean,
+  ): Promise<any> {
+    const plan = validateMotionPlan(steps, repeat);
+    const generation = this.motionGeneration;
+    this.motionPending++;
+    return this.request(
+      "motion_sequence", plan, undefined,
+      () => isCurrent() && generation === this.motionGeneration,
+    ).then(result => {
+      if (generation !== this.motionGeneration) throw new Error("Motion interrupted by user");
+      return result;
+    }).finally(() => { this.motionPending--; });
+  }
+
   getStatus(): Promise<any> {
     return this.request("status");
   }
@@ -184,7 +214,14 @@ export class RobotNavigationService {
   }
 
   stop(): Promise<any> {
+    this.motionGeneration++;
     return this.request("stop");
+  }
+
+  stopActiveMotion(): void {
+    this.motionGeneration++;
+    if (!this.motionActive && !this.motionPending) return;
+    void this.stop().catch(() => console.warn("[RobotNav] Motion stop could not be verified; worker/watchdog handles disconnects."));
   }
 
   saveLocation(name: string): Promise<any> {

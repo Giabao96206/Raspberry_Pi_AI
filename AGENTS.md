@@ -309,6 +309,9 @@ The chat flow uses a finite state machine (`src/core/chat-flow/stateMachine.ts`)
 | `answering` | TTS playing response |
 | `camera_mode` | Camera preview active |
 | `external_answer` | IM bridge receiving external message |
+| `gmail_notification` | New-mail notice, voice consent and transient email reading |
+| `system_confirmation` | Frozen system-action preview, direct human consent, single execution |
+| `device_task_event` | Background task alert or direct voice/text timeout review |
 
 State transitions are triggered by button events, wake word detection, or completion of async operations.
 
@@ -523,7 +526,7 @@ bash upgrade-env.sh
 
 ## LAN Music API
 
-- `MUSIC_API_URL=http://192.168.25.106:5555` points to the PC music server root.
+- `MUSIC_API_URL=http://100.81.9.49:5555` points to the PC music server root over Tailscale, so changing the Pi Wi-Fi does not require another LAN IP update.
   `src/cloud-api/music-api.ts` searches `/api/search?q=...`, reads song `encodeId`,
   validates playable quality with `/api/song?id=...`, and builds
   `/api/song/stream?id=...&quality=128`. `/api/info-song` supplies duration when
@@ -573,7 +576,7 @@ bash upgrade-env.sh
   display text and scroll character offsets remain unchanged.
 - `TTS_REQUEST_TIMEOUT_MS` defaults to 30000 and covers headers plus audio body.
   The Pi performs no local speech synthesis when this provider is selected.
-- The current PC API is reachable on LAN at `http://192.168.25.106:8000/tts`;
+- The current PC API is reachable through Tailscale at `http://100.81.9.49:8000/tts` so Pi Wi-Fi changes do not require a new LAN address;
   `/health` reports CUDA-backed Korva sessions. `TTS_LINK` can be changed to
   a full Cloudflare `/tts` URL when LAN is unavailable; restart after editing.
   Do not launch a background duplicate when the user runs the bot manually.
@@ -668,9 +671,16 @@ bash upgrade-env.sh
   casual, empathetic Vietnamese, adapts forms of address, and avoids assuming
   different speakers share an identity or personal memories. `SYSTEM_PROMPT`
   overrides this persona; speech formatting and wake-session tool rules remain.
-- OpenAI conversation defaults to `gpt-5`. `OPENAI_REASONING_EFFORT` defaults to
-  `low` for GPT-5/snapshots only, shared by streaming, non-streaming and summary
-  requests. Other model families retain their own request defaults. The deployed
+- OpenAI conversation defaults to `gpt-5.5` (the deployed device has the same
+  model explicitly configured). `OPENAI_REASONING_EFFORT` defaults to `low` for
+  GPT-5.5 and GPT-5 aliases/snapshots, shared by streaming, non-streaming and summary
+  requests. With the installed SDK the app exposes `low`/`medium`/`high` for
+  GPT-5.5, while legacy GPT-5 also accepts `minimal`; unsupported effort values
+  fall back to `low`. GPT-5.5 Chat Completions requests with function tools force
+  `none`, as required by the live API; non-tool compose/summary calls preserve
+  the configured effort. The small SDK compatibility cast is confined to
+  `chat-options.ts` because SDK 5.12 predates the `none` literal. Other model families
+  retain their own request defaults. The deployed
   chat history idle reset is 1800 seconds; persistent memory is enabled on this Pi.
 
 - `WAKE_WORD_ENGINE=sherpa-vi` enables idle-only Pi microphone capture in
@@ -779,3 +789,393 @@ Set `CLEAN_DATA_FOLDER_ON_START=true` in `.env` to clear recordings on startup.
 - Verify with build, `node --test test/sherpa-vad.cjs test/vira-wakeword.cjs
   test/denoised-recording.cjs test/auto-listening.cjs test/text-input.cjs
   test/web-text-input.cjs`, and `node test/vietnamese-wakeword.cjs`.
+
+## Proactive Gmail Notifications
+
+- `GMAIL_NOTIFICATIONS_ENABLED=true` starts the local poller in
+  `src/cloud-api/gmail-notifications.ts`. It uses the existing Gmail read-only
+  grant and `users.history.list` at `GMAIL_POLL_INTERVAL_SEC` (default 30).
+  The first successful profile read establishes a baseline and ignores existing
+  unread mail. Pagination completes before cursor advancement; transient errors
+  retain the old cursor. Expired history (404) rebaselines to the current cursor,
+  so mail from an expired history gap may not be announced.
+- `MEMORY_DIR/gmail-notifications.json` stores only a hashed account identity,
+  history cursor and pending/claimed message IDs, atomically with mode 0600.
+  Account changes reset the cursor and queues. Claims are persisted before
+  announcement to prevent repeats after restart; an interrupted notice is not
+  automatically repeated. It never changes Gmail read/unread labels.
+- Notifications wait for idle/image and do not interrupt recording, chat, music,
+  camera or approvals. Only still-unread Inbox messages qualify. The monitor
+  checks the mailbox account after startup before delivering queued IDs and
+  pauses if the web display is not private, just like manual Gmail reading.
+- The `gmail_notification` state in `chat-flow/gmail-notification.ts` releases
+  wake capture and fetches only the From header (`format=metadata`, `metadataHeaders=From`,
+  `fields=payload(headers)`) and announces the sender name or address before
+  asking for consent. MIME encoded names are decoded for speech; failed header
+  lookup falls back to the generic notice. After the chime/question and TTS
+  completion, it starts local RNNoise/VAD recording without a wake phrase.
+  Voice or typed explicit consent reads the exact announced message ID. Negative replies,
+  silence (`GMAIL_REPLY_TIMEOUT_SEC`, default 10) and button interruption do not
+  fetch message bodies. Unrelated speech/text resumes normal chat.
+- The mail is read as sanitized text through TTS, with attachments skipped. It
+  never enters the LLM, tool execution, chat history or personal-memory path.
+  Capture, ASR and network callbacks are guarded by state/answer ID and abort
+  signals; leaving the state cancels capture/downloads/playback. Temporary
+  confirmation audio is removed and the email display is cleared on completion.
+  Existing drafts/sending are unaffected.
+- Build then verify with `node --test test/gmail-notifications.cjs
+  test/gmail-notification-flow.cjs test/gmail-read.cjs test/gmail-send.cjs
+  test/text-input.cjs test/web-text-input.cjs test/auto-listening.cjs`.
+
+## Gmail Pub/Sub StreamingPull
+
+- `GMAIL_NOTIFICATION_TRANSPORT=pubsub` adds `src/cloud-api/gmail-pubsub.ts`
+  to the notification coordinator. It uses the official `@google-cloud/pubsub`
+  5.x SDK (Node.js 20 compatible), one gRPC stream, bounded message/byte flow
+  control and separate Pub/Sub credentials/ADC. No public HTTP endpoint or
+  incoming port is needed. Gmail HTTPS operations still use shared proxy fetch.
+- `node scripts/setup-gmail-pubsub.cjs` performs optional loopback PKCE consent
+  for a separate Pub/Sub grant, creates/validates dedicated topic/subscription
+  resources in the Gmail OAuth client's project, preserves topic IAM/etag while
+  granting Gmail's publisher service account, verifies consume permission,
+  registers Gmail watch and writes local `.env`. Existing Gmail grant files are
+  never overwritten. Pub/Sub API and project IAM permissions are prerequisites;
+  an OAuth grant alone is insufficient. Full steps: `docs/gmail-pubsub.md`.
+- Real Gmail Pub/Sub events may encode `historyId` as a JSON number. Accept
+  nonnegative safe integers as well as decimal strings; reject unsafe numeric
+  values and never use the event ID to replace the saved cursor. A string-only
+  validator drops real notifications despite passing synthetic string tests.
+- A push event is only a sync trigger. Mailbox account hashes are checked and
+  no email/event payload is logged. Events ACK only after cursor and pending IDs
+  are persisted; transient failures NACK. Events arriving mid-sync force a
+  trailing pass before ACK. Duplicate/out-of-order events use existing dedupe.
+  Gmail watch responses never overwrite the durable history cursor.
+- Watch registration renews daily and before expiration, including after an
+  account change. Stream failures close the old client and retry with backoff.
+  Healthy push keeps a `GMAIL_FALLBACK_POLL_INTERVAL_SEC=300` periodic sync;
+  degraded/unconfigured push keeps the original 30-second polling. Shutdown
+  aborts Gmail requests and closes subscription/client without deleting cloud
+  resources or stopping watches used across restarts.
+- Consent, idle-only delivery, exact-message reading, voice input and privacy
+  behavior remain in `gmail_notification`. See `test/gmail-pubsub.cjs`,
+  `test/gmail-pubsub-setup.cjs` and notification scheduler/flow tests.
+
+## Device Diagnostics and Confirmed System Control
+
+- Hardware/network extensions: `python/system_inspection.py` provides fixed
+  modes `hardware`, `i2c`, `camera`, `wifi`, `lan`, `lan_scan` through
+  `runSystemCheck`. No model-provided Python or shell is executed. Hardware
+  inventory is passive; I2C scans only approved `SYSTEM_I2C_SCAN_BUSES` (default
+  header bus 1), under the same lock as OLED/range workers, without force or
+  scanning CSI/HDMI buses. Keep driver-claimed addresses and permission/busy
+  errors distinct from absent devices. Camera enumerates rpicam/libcamera
+  sensors without capture or stopping the shared worker; codecs are not cameras.
+- Wi-Fi scans expose no secrets. LAN discovery is limited to the directly
+  connected private /24 through /30 (254 hosts/16 concurrent pings, no ports).
+  Native commands retain a five-second timeout; fixed inspection helpers have
+  23 seconds, LAN scan 35 seconds. Output is bounded and treated as untrusted.
+- `wifi_connect` resolves a saved profile UUID/SSID locally before staging. The
+  existing direct-human confirmation is mandatory. `python/system_network.py`
+  revalidates profile identity, creates an OS-owned 75-second NetworkManager
+  checkpoint before switching, verifies Internet and configured HTTP TTS access,
+  then commits or rolls back. A killed bot/worker cannot remove the NM rollback
+  deadline. Missing permission/checkpoint prevents the switch. No password is
+  accepted through the model; new profiles must be saved locally. Network worker
+  timeout is 65 seconds; no mutation retries. Do not change live Wi-Fi to test.
+- Test with build, `node --test test/system-tools.cjs
+  test/system-confirmation.cjs` and `python3 test/system-workers.py`. Worker
+  mutation tests stub subprocess/DBus and never create real checkpoints. Respect
+  the user's manual-terminal workflow: do not restart or duplicate their bot.
+
+- `SYSTEM_INSPECTION_ENABLED=true` adds `getSystemCapabilities` and
+  `runSystemCheck`. The model chooses/composes checks rather than matching
+  Vietnamese question strings. `src/device/system-inspection.ts` contains the
+  permission catalogue: fixed system files or fixed executable/argv builders,
+  no shell/interpreter, no arbitrary paths, process arguments, service logs or
+  inherited application secrets. Results include measurement timestamps. Native
+  checks have five-second deadlines and bounded output; at most three checks run
+  concurrently. Missing hardware/programs are reported as unavailable.
+- Checks cover RAM/swap, CPU/load, thermal zones, filesystem capacity, interfaces,
+  DNS plus TLS-verified HTTPS, Bluetooth, actual audio sinks/streams, safe service
+  counters, process names/resources, pressure, USB and Pi throttling. A paired
+  Bluetooth device is not proof of connection or playback; correlate audio data.
+- `SYSTEM_CONTROL_ENABLED=true` adds `requestSystemAction`, which only stages
+  reboot/poweroff or service start/stop/restart. `SYSTEM_ACTION_SERVICES` limits
+  system service targets (default `bluetooth.service`). No mutation tool is
+  exposed that can approve or directly execute proposals. The legacy shell and
+  skill tools are not registered while inspection mode is enabled.
+- `withSystemTurn` binds staged requests to the active local answer. At the end
+  of answer playback, `system_confirmation` reads the frozen action and opens
+  local RNNoise/VAD capture. Direct voice/text `Xác nhận thực hiện` or
+  `Đồng ý thực hiện` approves; explicit decline/silence cancels. Ambiguous replies
+  are not consent. A button or unrelated text/speech cancels and starts a new
+  question. Leaving the flow, shutdown and stale answer IDs invalidate requests;
+  confirmation ASR is not routed to the LLM or personal-memory learning.
+- Proposals expire after two minutes and are consumed before async execution.
+  The executor checks validity again immediately before spawn; commands have
+  fixed argv, no shell and no automatic retries. Optional `sudo -n` uses existing
+  OS permissions without changing sudoers. The web display must be private or
+  disabled. This is local device consent, not speaker identity authentication.
+  Minimal action results append to `MEMORY_DIR/system-actions.jsonl` mode 0600.
+- Setup and limits: `docs/system-control.md`. Build then verify with
+  `node --test test/system-tools.cjs test/system-confirmation.cjs
+  test/text-input.cjs test/web-text-input.cjs test/auto-listening.cjs`.
+  All mutation tests stub child execution; never reboot real hardware to test.
+
+## Registry-Based Device Features and Background Tasks
+
+- `src/core/device-tasks.ts` is the local task engine. Sources and safe features
+  are registered adapters, not utterance matching. Tasks configure comparison,
+  threshold/unit, poll interval, quiet timeout, total lifetime, one-shot/repeat
+  behavior and an optional registered feature on match. Sources run independently
+  and share concurrent reads; a slow network check cannot stall distance polling.
+  Late reads and queued events are invalidated on cancellation. Stop-all clears
+  undelivered notifications even from completed tasks.
+- `src/config/device-features.ts` adds discovery/control/create/list/stop tools.
+  AsyncLocalStorage binds writes to the current user turn. Tasks start only after
+  a valid initial reading. Registry sources cover distance, CPU temperature/load,
+  RAM, disk space, reported battery, Internet and task-relative one-off timers.
+  Safe features currently cover camera preview on/off and music stop. Existing
+  LLM tools remain separately composable; background tasks cannot execute arbitrary
+  tools, code, motor commands, email or system-admin operations.
+- Up to eight tasks, maximum lifetime 24h (default 1h), quiet timeout default
+  120s, normally three distinct fresh samples and 5% repeat hysteresis. Timer
+  sources use one sample. Timings and thresholds come from tool arguments.
+  Session-only: shutdown cancels tasks and releases hardware; no auto-resume.
+- `device_task_event` defers alerts until idle. Quiet-time review pauses sampling,
+  speaks then records local RNNoise/VAD consent: stop/yes, continue/no. Silence
+  (15s), unrelated speech/text and button interruption stop the reviewed task.
+  Review does not pass through the LLM/memory. Camera preview opened by a tool
+  remains compatible with wake/button conversation and is restored on idle.
+- `python/distance_sensor.py` now owns the shared `Vl53l0x` adapter imported by
+  robot_nav. The sensor-only worker has no navigation/motor imports or UART opens.
+  An exclusive bus lease prevents double initialization; peers read fresh samples
+  from same-user `/dev/shm` cache and take over when the owner exits. Use the
+  common I2C lock, finite driver IO/lock timeouts and reject stale/invalid ranges.
+  `src/device/distance-sensor.ts` starts/stops it on demand and rejects stale IPC.
+- Build then test `test/device-tasks.cjs`, `test/device-task-event.cjs`,
+  `test/device-features.cjs`, text-input/auto-listening and existing consent tests.
+  Python: `python3 -m unittest discover -s test -p test_shared_distance.py` and
+  `python3 -m unittest discover -s test -p test_robot_avoidance.py`. Tests simulate
+  sensor/camera/motors; never start navigation just to read distance. Details and
+  extension contract: `docs/device-tasks.md`. Preserve manual bot startup.
+
+## User OLED Control and Windows Laptop
+
+- `controlOled` routes through `src/device/oled-display.ts` to the existing worker,
+  with readiness/acknowledgments. `python/oled_control.py` keeps manual text,
+  expression/mode, expiry and power overrides above normal chat/nav updates.
+  Long Vietnamese text pages every three seconds. No second hardware worker.
+- `src/device/remote-pc.ts` uses fixed endpoint SSH role keys and pinned host keys.
+  `src/config/remote-pc-tools.ts` registers live reads, job status and action
+  proposals. Owner-granted routine actions (all catalog apps, URLs, graceful supported
+  closes and user-scope winget installs) execute directly in the current private
+  conversation. Lock/reboot/poweroff use the frozen `system_confirmation` broker.
+  Deep security/account/firewall/password changes require direct consent and
+  use the separately confirmed terminal executor when requested. Admin rights do not waive consent.
+- `scripts/setup-remote-pc.cjs` provisions `remote/windows-agent.ps1`, policy and
+  role keys using owner-provided PASS_WIN only at setup. Runtime SSH gets a
+  minimal environment without passwords/API secrets. Forced-command role keys
+  refuse general shell/forwarding; the PC verifies RSA approvals and nonce/TTL.
+- `remote/windows-desktop.ps1` is manually launched on the actual Windows desktop
+  through `C:\Users\Public\ViraRemote\Start-Desktop.cmd`. It discovers the
+  interactive user's SID, publishes a bounded app catalog, and consumes signed
+  requests. Code/policy are read-only for ordinary users; state/job files use
+  creator-owner ACLs and ownership checks. Session 0 SSH is not a visible GUI.
+- App open resolves a real Start menu AppID. Installation accepts an exact winget
+  package ID and is restricted to current-user scope. General terminal commands
+  and explicit admin execution now use a separate confirmed executor; normal
+  file edits/deletes use guarded APIs. Mouse/keyboard automation is not exposed.
+  Missing permissions are reported, never bypassed or retried.
+  A queued job is not completion; getRemotePCJob reads the actual result.
+- Details: `docs/remote-pc.md`. Build, then test `test/remote-pc.cjs`,
+  `test/oled-control.cjs`, system confirmation regressions and Python
+  `test/test_oled_control.py`. Do not run real changes or duplicate the user's bot
+  during verification.
+
+- Remote requests carry signed authorization (`policy_routine` or `human_confirmed`).
+  Windows policy independently restricts routine actions; model approval flags
+  cannot broaden them. New installed app names use the live Windows catalog.
+
+
+## Remote File Analysis and Terminal
+
+- `src/config/remote-file-tools.ts` exposes private list/read, UTF-8 create/write,
+  instruction-based edit, single-file recycle and confirmed PowerShell commands.
+  `remote/windows-files.ps1` enforces protected paths, reparse/ADS denial,
+  bounded reads, SHA256 preconditions, backup-before-replace and Recycle Bin.
+  Ordinary file changes use owner standing permission; ALL general terminal
+  scripts require frozen direct consent, with admin privilege explicitly shown.
+- `terminal` runs only in a non-elevated desktop session; `terminal_admin` runs
+  in the already-authorized SSH admin account after consent. Foreground wait is
+  20 seconds with capped output and best-effort process-tree termination. It is
+  not an OS sandbox and does not undo effects or guarantee detached-child cleanup.
+- `src/device/remote-file-content.ts` plus `python/extract_remote_file.py` extract
+  text/DOCX; PDF uses installed `/usr/bin/pdftotext`. Limits: 1 MiB read, 24000
+  text chars, PDF 30 pages, UTF-8 writes 48000 bytes. Scans need OCR; PDFs/DOCX
+  are read-only. Known secrets are redacted; flagged files are not rewritten.
+- OpenAI routes file tool calls and job results into separate no-tools analysis
+  in `src/cloud-api/remote-file-analysis.ts`, skips concurrent side-effect calls,
+  and excludes file/terminal turns from transcript/personal memory. Instruction
+  edits also use a separate no-tools generation before a guarded file write.
+- Queue/request/result files containing user data use creator-only plus paired
+  desktop/SSH/Admin/SYSTEM ACLs, applied at creation. RPC requests remain signed,
+  expiring and one-use. Policy routine grants never include terminal/admin.
+- Windows fixtures: `test/windows-files.ps1`; extraction tests:
+  `test/remote-file-content.cjs`, `test/test_remote_file_extraction.py`; broker
+  tests in `test/remote-pc.cjs`. Tests must never operate on real user data or
+  run disruptive terminal commands. See `docs/remote-pc.md` for limitations.
+
+## BMP180 Environment Sensor
+
+- `python/bmp180.py` performs one targeted 0x77 temperature/pressure conversion,
+  verifies compatible chip ID 0x55, applies EEPROM calibration using Bosch's
+  integer compensation, and rejects invalid/out-of-range values. BMP085 shares
+  this protocol; do not assert unique model identification from the ID alone.
+- Whole conversion uses the existing finite I2C lock shared with OLED/VL53L0X;
+  no bus scan, sensor reset, motors, or extra persistent process. smbus2 is the
+  only driver dependency. `src/device/environment-sensor.ts` coalesces reads,
+  caches for <=1 second, validates timestamps and caps worker runtime at 4 sec.
+- `readEnvironment` reads sensor temperature, local absolute pressure, estimated
+  altitude from a stated sea-level reference and optional sea-level pressure
+  from a known elevation. Parameters do not silently persist calibration.
+  Pressure trend requires >=3 real samples spanning >=60 sec, capped to 3600
+  observations/six hours in memory; there is no unattended sampling by default.
+- Task sources: bmp180_temperature_c, bmp180_pressure_hpa,
+  bmp180_altitude_estimate_m. Distinguish sensor vs CPU/room temperature and
+  calculated altitude vs real height; no humidity/air-quality/definite weather
+  predictions. Near-board heat and weather affect readings/derived altitude.
+- Config: BMP180_ENABLED=true, BMP180_I2C_BUS=1, BMP180_OVERSAMPLING=3,
+  BMP180_SEA_LEVEL_HPA=1013.25. See docs/bmp180.md and tests
+  test/environment-sensor.cjs, test/test_bmp180.py plus device task regressions.
+
+
+## Live Environment Web Card
+
+- `web/whisplay-display/environment.js` renders the dedicated main-page BMP180
+  temperature/pressure/estimated-altitude card. Polls `/api/environment` every
+  five seconds only while visible; no overlapping fetch, 6.5-second abort,
+  cancellation/generation checks on hide/resume and stale-value expiry at 15 sec.
+  Unavailable/disabled/stale data clears numbers instead of looking current.
+- `src/device/web-environment.ts` coalesces requests and caches both successful
+  reads and failures for five seconds across tabs. The route in web-display.ts
+  uses existing authentication plus no-store; it returns no secrets/OS diagnostics.
+  No server sensor timer is added. The reference pressure and sample time are
+  shown; negative calculated altitude remains valid as an estimate, never GPS.
+- Tests: test/web-environment.cjs (DOM polling/state, reader cache and authenticated
+  HTTP route), test/environment-sensor.cjs, test/web-text-input.cjs. Do not start
+  another chatbot instance or motor workers to verify this UI.
+
+## Gmail Network Selection
+
+- `src/cloud-api/gmail-fetch.ts` wraps the existing proxy fetch for Gmail OAuth,
+  read and send requests. Direct connections use an IPv4 Undici agent, avoiding
+  premature Happy Eyeballs timeouts on this Pi's unreachable IPv6 route.
+  Hostnames/DNS and TLS verification remain unchanged. Explicit proxy settings
+  take precedence; `GMAIL_FORCE_IPV4=false` restores default address selection.
+- Pre-send non-Gmail errors log only a sanitized error code, never mail/token
+  contents, and state that preparation failed before the send request. Send POST
+  transport errors remain ambiguous, never auto-retry or tell the user it is
+  definitely unsent. Do not send a real test email when diagnosing connectivity.
+- Build, then test test/gmail-fetch.cjs, test/gmail-send.cjs and Gmail read/
+  notification regressions. Live checks may refresh authorization and read the
+  profile without logging the account address, token or email contents.
+
+## Active OpenAI Cost Profile
+
+- Owner-selected runtime model is `gpt-5.6-luna` with
+  `OPENAI_REASONING_EFFORT=none`. Do not silently substitute another model.
+  `chat-options.ts` handles Luna reasoning separately from GPT-5.5 compatibility;
+  none/low/medium/high/xhigh/max are documented for Luna. SDK 5.12 compatibility
+  casts are scoped to the options boundary. Existing GPT-5.5 regression cases
+  remain intentional; do not force its function-tool rule onto Luna.
+- Model access is verified on the configured account; verify chat, streaming
+  tools and JSON output with synthetic inputs after changing models. Tests:
+  test/openai-chat-options.cjs and private-file/Gmail regression tests.
+
+
+## Gmail Read vs Draft Routing
+
+- `src/cloud-api/gmail-intent.ts` recognizes explicit mailbox read/search intent
+  independently of draft context. `handleGmailSendTurn` returns immediately on
+  those requests even when a draft exists or the model asks to prepare one;
+  it keeps the draft but disables shorthand sending after the topic switch.
+- OpenAI mailbox-read turns expose only `readGmail`, force that tool when present,
+  and omit `prepareGmailDraft`. Reads still use the existing isolated no-tools
+  summary and exclude mail contents from history. Preserve senders, numbers and
+  units in the actual request; never turn a request to check mail into an email
+  draft using a previous conversation answer. Explicit draft-review phrases stay
+  with the draft controller. Compound read/reply flows must preserve existing
+  separate human confirmation before sending.
+- Tests: test/gmail-intent.cjs, test/gmail-send.cjs (including the reported OpenAI
+  credits query with active/absent drafts), test/gmail-read.cjs (read-only tool
+  exposure/forced routing, no concurrent side effects and no content persistence).
+
+## Default Sink Volume and Music Conversation Pause
+
+- Volume tools use pactl get/set-sink-volume @DEFAULT_SINK@ by default, with
+  bounded execFileSync argv calls and percent validation; no Speaker control is
+  assumed. Plugin reads ctx.env.VOLUME_BACKEND; explicit amixer retains legacy
+  mixer mapping. Exact targets such as "lên 14%" use setVolume; relative
+  increase/decrease accept amount in percentage points (default 10).
+- Native music on ALSA default/pulse output pauses via SIGSTOP for microphone capture
+  instead of discarding its decoder, current track or playback position. TTS is
+  restored while recording. During an ordinary answer, music resumes quietly
+  alongside TTS through MusicDucker; completion restores its exact stream volume. A resume revision prevents a
+  delayed release from resuming during a newer question. Explicit stop clears
+  paused state; replacement tracks and shutdown continue/terminate stopped
+  children so they cannot survive cleanup. Raw hardware ALSA/browser playback
+  retain prior stop behavior because holding those devices can block TTS.
+- Tests: test/volume.cjs, test/api-music.cjs, test/text-input.cjs,
+  test/auto-listening.cjs. Do not alter the user's current volume or launch
+  audible test playback/a duplicate bot while validating this change.
+
+
+## Music Alongside Spoken Replies
+
+- `src/device/music-ducker.ts` controls only Pulse sink-inputs whose
+  application.process.id matches the native music child. Saves original raw
+  channel volumes, uses zero during mic capture, MUSIC_DUCK_PERCENT (default 60)
+  during answers, then restores exact originals. It never changes default-sink
+  volume or TTS streams. PID/index checks and serialized guarded commands prevent
+  stale operations from altering replacement streams. No match falls back to
+  the existing pause/resume behavior rather than ducking unrelated sound.
+- `ChatFlow` starts quiet background music in answer state. Decoder progress
+  continues privately but lyrics/progress cannot overwrite speech text. New mic
+  capture pauses/mutes again; explicit stop/replacement cancels restoration.
+  Background decoder failures during conversation do not retry at full volume.
+  If restoration fails, stop that stream and keep speech available.
+- Tests: test/music-ducker.cjs, API music mock conversation tests and existing
+  volume/chat-flow/TTS regressions. Use fake processes or a generated silent
+  stream for validation, never alter the user's existing master/other streams.
+
+## Composable Robot Motion Plans
+
+- `runRobotMotion` accepts bounded ordered steps (forward, left/right, wait,
+  simulation-only backward), durations, estimated turn angles/distances, and
+  repeats. `getRobotMotionCapabilities` is hardware-free discovery;
+  `getRobotMotionStatus` reads accepted/running/completed/blocked/stopped/error.
+  getDeviceFeatures advertises the dedicated executor; generic background task
+  rules still cannot drive motors. Parameters come from intent, not fixed phrases.
+- TypeScript validates structure, current private device turn and startup
+  freshness before sending `motion_sequence` through the existing sole UART
+  worker. `python/motion_sequence.py` validates the entire expanded plan: 32
+  input steps, 64 expanded steps, repeats 1–5, 0.05–10 sec per step, <=60 sec
+  total, plus a hard 60-second wall-clock limit after the first step starts.
+  Turns default to estimated 90 degrees; degrees/meters use configured
+  turn rate/speed, never claim encoder/IMU accuracy. No arbitrary Python/shell.
+- `RobotNavigation` executes cooperatively in the 80-ms loop, STOP between
+  steps and at completion, with >0.5-sec loop-gap cancellation. Physical motion
+  requires valid VL53L0X, respects front range/camera obstacles and cancels the
+  remaining plan on sensor/vision loss or motor error. Initial readiness can
+  wait up to 3 sec while stationary. It does not silently reroute/retry a plan.
+  Rear/swept-area coverage is not supplied by the front sensor; physical reverse
+  is rejected. Contradictory simulation+enabled-motor configuration is rejected.
+- User button/wake interruption stops an active/pending plan without starting an
+  idle worker. Explicit stopRobot/dashboard stop remains available. Mapping and
+  other plans cannot overwrite active sequences; manual motion clears the saved
+  map-node anchor. Worker close sets idle/cancels while locked before closing UART.
+- Tests `test/robot-motion.cjs`, `test/test_motion_sequence.py` and existing robot
+  avoidance tests use fake UART, sensors and clocks. Never start the actual
+  robot worker, move real wheels, or enable motors for tests. Changes require a
+  manual bot restart by the user, not a duplicate process.

@@ -1,7 +1,8 @@
+import { isGmailReadRequest } from "./gmail-intent";
 import { activePersonalUserText } from "../config/local-memory";
 import { foldMemoryText } from "../config/personal-facts";
 import { accessToken, checkGmailSendAccess, gmailAccountUrl, GmailError, gmailGet, sendScope } from "./gmail-read";
-import { proxyFetch } from "./proxy-fetch";
+import { gmailFetch as proxyFetch } from "./gmail-fetch";
 
 export const gmailSendName = "sendGmail";
 export const gmailDraftToolName = "prepareGmailDraft";
@@ -149,6 +150,10 @@ export async function handleGmailSendTurn(
   if (pending && pending.expires <= Date.now()) pending = undefined;
   const current = pending;
   const staged = current?.context.draft;
+  if (isGmailReadRequest(request)) {
+    if (current) current.shortConfirmation = false;
+    return; // A read request must never call the composer or create a draft.
+  }
   if (words.endsWith("?") && explicitConfirmation.test(words.replace(/\?+$/, ""))) {
     return current ? "Bản nháp Gmail vẫn đang chờ. Bạn có thể nói “Đọc lại bản nháp”." : undefined;
   }
@@ -163,7 +168,11 @@ export async function handleGmailSendTurn(
     try {
       return await deliver(staged);
     } catch (error) {
-      return error instanceof GmailError ? error.message : "Chưa gửi được email. Bạn kiểm tra kết nối rồi soạn lại nhé.";
+      if (!(error instanceof GmailError)) {
+        const code = (error as { cause?: { code?: string }; code?: string }).cause?.code || (error as { code?: string }).code || "NETWORK_ERROR";
+        console.warn(`[GmailSend] Pre-send check failed (${/^[A-Z_0-9]+$/.test(code) ? code : "NETWORK_ERROR"}); no send request was made.`);
+      }
+      return error instanceof GmailError ? error.message : "Chưa kết nối được máy chủ Gmail để chuẩn bị gửi; mình chưa gọi lệnh gửi thư. Bạn thử soạn lại sau khi kết nối ổn định nhé.";
     }
   }
   if (/^(?:huy|dung gui|khong gui) (?:ban nhap|gmail|email|mail|thu)(?: nay| do)?$/.test(words)) {

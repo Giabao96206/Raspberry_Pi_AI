@@ -23,6 +23,10 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 from smbus2 import SMBus
+try:
+    from oled_control import OledControl
+except ImportError:
+    from .oled_control import OledControl
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -173,6 +177,14 @@ class I2cOled:
     def clear(self) -> None:
         self.show(Image.new("1", (self.width, self.height), 0))
 
+    def set_power(self, enabled: bool) -> None:
+        with shared_i2c_lock():
+            self.command(0xAF if enabled else 0xAE)
+
+    def set_contrast(self, value: int) -> None:
+        with shared_i2c_lock():
+            self.command(0x81, value)
+
     def close(self) -> None:
         if env_bool("OLED_CLEAR_ON_EXIT", False):
             try:
@@ -248,6 +260,7 @@ class OledRenderer:
             "text": "Đang khởi động...",
         }
         self.robot_state: dict[str, Any] = {}
+        self.control = OledControl()
         self.mode = os.getenv("OLED_MODE", "eyes").strip().lower()
         if self.mode not in {"eyes", "status"}:
             self.mode = "eyes"
@@ -294,7 +307,9 @@ class OledRenderer:
         self.ip = local_ip()
         self.last_ip_refresh = time.monotonic()
 
-    def update(self, payload: dict[str, Any]) -> None:
+    def update(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        if isinstance(payload.get("control"), dict):
+            return self.control.apply(payload["control"], self.oled)
         if isinstance(payload.get("display"), dict):
             self.display_state.update(payload["display"])
         if isinstance(payload.get("robot"), dict):
@@ -302,7 +317,15 @@ class OledRenderer:
 
     def render(self, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
-        if self.mode == "eyes":
+        self.control.sync_power(self.oled, now)
+        override = self.control.current(now)
+        mode = override.get("mode", self.mode)
+        if mode == "off":
+            return
+        if mode == "text":
+            self.control.draw_text(self.oled, load_font, now)
+            return
+        if mode in {"eyes", "expression"}:
             image = Image.new("1", (128, 64), 0)
             self._draw_eyes(ImageDraw.Draw(image), now)
             if (self.oled.width, self.oled.height) != (128, 64):
@@ -319,7 +342,7 @@ class OledRenderer:
         image = Image.new("1", (self.oled.width, self.oled.height), 0)
         draw = ImageDraw.Draw(image)
         robot_mode = str(self.robot_state.get("mode", "idle"))
-        if robot_mode in {"mapping", "navigating", "blocked", "error"}:
+        if robot_mode in {"mapping", "navigating", "motion_sequence", "blocked", "error"}:
             self._draw_robot(draw, robot_mode)
         else:
             self._draw_chat(draw)
@@ -349,6 +372,9 @@ class OledRenderer:
 
     def _emotion(self, now: float | None = None) -> str:
         now = time.monotonic() if now is None else now
+        override = self.control.current(now)
+        if override.get("mode") == "expression":
+            return override["expression"]
         status = str(self.display_state.get("status", "")).lower()
         emoji = str(self.display_state.get("emoji", ""))
         text = self._plain_text(self.display_state.get("text", ""))
@@ -369,7 +395,7 @@ class OledRenderer:
 
         if robot_mode in {"blocked", "error"}:
             return "worried"
-        if robot_mode in {"mapping", "navigating"}:
+        if robot_mode in {"mapping", "navigating", "motion_sequence"}:
             distance = self.robot_state.get("distance_mm")
             if isinstance(distance, (int, float)) and 0 < distance <= 280:
                 return "surprised"
@@ -710,11 +736,12 @@ def main() -> int:
         oled = I2cOled()
         renderer = OledRenderer(oled)
         renderer.render()
+        print(json.dumps({"event": "ready"}), flush=True)
         dirty = False
         last_render = time.monotonic()
         frame_interval = 1.0 / renderer.animation_fps
         while True:
-            timeout = frame_interval if renderer.mode == "eyes" else 0.5
+            timeout = frame_interval
             ready, _, _ = select.select([sys.stdin], [], [], timeout)
             if ready:
                 line = sys.stdin.readline()
@@ -723,12 +750,18 @@ def main() -> int:
                 try:
                     payload = json.loads(line)
                     if isinstance(payload, dict):
-                        renderer.update(payload)
+                        try:
+                            result = renderer.update(payload)
+                            if "control" in payload:
+                                renderer.render()
+                                print(json.dumps({"event": "control_ack", "id": payload.get("id"), "ok": True, "result": result}), flush=True)
+                        except (ValueError, TypeError) as exc:
+                            print(json.dumps({"event": "control_ack", "id": payload.get("id"), "ok": False, "error": str(exc)}), flush=True)
                         dirty = True
                 except json.JSONDecodeError as exc:
                     log(f"ignored invalid JSON: {exc}")
             now = time.monotonic()
-            should_animate = renderer.mode == "eyes" and now - last_render >= frame_interval
+            should_animate = now - last_render >= frame_interval
             if dirty or should_animate or now - last_render >= 5:
                 renderer.render(now)
                 dirty = False

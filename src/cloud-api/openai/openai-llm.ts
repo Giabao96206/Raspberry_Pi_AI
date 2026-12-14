@@ -23,6 +23,9 @@ import {
   getImageMimeType,
 } from "../../utils/image";
 import { compactMessagesForContextWindow } from "../context-window";
+import { remoteFileToolNames } from "../../config/remote-file-tools";
+import { summarizeRemoteData } from "../remote-file-analysis";
+import { isGmailReadRequest } from "../gmail-intent";
 import { gmailToolName } from "../gmail-read";
 import { GmailComposer, gmailDraftToolName, gmailSendEnabled, gmailSendName, handleGmailSendTurn } from "../gmail-send";
 import { activePersonalUserText } from "../../config/local-memory";
@@ -120,8 +123,14 @@ const chatWithLLMStream = async (
     inputMessages.length > 0 &&
     inputMessages.every((message) => message.role === "tool");
   if (!isToolContinuation && shouldResetChatHistory()) resetChatHistory();
-  const canRouteGmail = !isToolContinuation && shouldIncludeTools && gmailSendEnabled && Boolean(activePersonalUserText());
-  const availableTools = !shouldIncludeTools ? undefined : canRouteGmail ? [...openaiTools, gmailDraftTool] : openaiTools;
+  const gmailReadTurn = !isToolContinuation && isGmailReadRequest(activePersonalUserText());
+  const canRouteGmail = !gmailReadTurn && !isToolContinuation && shouldIncludeTools && gmailSendEnabled && Boolean(activePersonalUserText());
+  const availableTools = !shouldIncludeTools ? undefined : gmailReadTurn ? openaiTools.filter(tool => tool.function.name === gmailToolName) : canRouteGmail ? [...openaiTools, gmailDraftTool] : openaiTools;
+  if (gmailReadTurn && !availableTools?.length) {
+    partialCallback("Công cụ đọc Gmail chưa được bật trong phiên này. Mình chưa kiểm tra được hộp thư và không soạn email.");
+    endCallback();
+    return;
+  }
   const lastMessage = messages.at(-1);
   const previousExchange = !isToolContinuation && lastMessage?.role === "assistant" &&
     !lastMessage.tool_calls?.length && lastMessage.content.trim()
@@ -240,6 +249,9 @@ const chatWithLLMStream = async (
     };
   });
   requestMessages.splice(1, 0, ...transientMessages.map(({ role, content }) => ({ role, content })));
+  if (gmailReadTurn) {
+    requestMessages.splice(1, 0, { role: "system", content: "Lượt này là yêu cầu tìm/đọc hộp thư. Chỉ dùng readGmail, không soạn/gửi hoặc lấy bản nháp cũ làm câu trả lời. Tạo truy vấn theo đúng người gửi, chủ đề, số và đơn vị trong yêu cầu hiện tại; không tự đổi đơn vị hay bịa nội dung thư. Tóm tắt chỉ dựa trên kết quả thật." });
+  }
   if (canRouteGmail) {
     requestMessages.splice(1, 0, {
       role: "system",
@@ -251,10 +263,11 @@ const chatWithLLMStream = async (
   if (openaiUseStream) {
     const chatCompletion = await openai.chat.completions.create({
       model: openaiLLMModel,
-      ...reasoningOptions,
+      ...getChatReasoningOptions(openaiLLMModel, process.env.OPENAI_REASONING_EFFORT || "low", Boolean(availableTools?.length)),
       messages: requestMessages as any,
       stream: true,
       tools: availableTools,
+      ...(gmailReadTurn && availableTools?.length ? { tool_choice: { type: "function" as const, function: { name: gmailToolName } } } : {}),
     }).catch((error) => {
       console.log("Error during OpenAI chat completion request:", error.message);
       endResolve();
@@ -284,10 +297,11 @@ const chatWithLLMStream = async (
   } else {
     const chatCompletion = await openai.chat.completions.create({
       model: openaiLLMModel,
-      ...reasoningOptions,
+      ...getChatReasoningOptions(openaiLLMModel, process.env.OPENAI_REASONING_EFFORT || "low", Boolean(availableTools?.length)),
       messages: requestMessages as any,
       stream: false,
       tools: availableTools,
+      ...(gmailReadTurn && availableTools?.length ? { tool_choice: { type: "function" as const, function: { name: gmailToolName } } } : {}),
     }).catch((error) => {
       console.log("Error during OpenAI chat completion request:", error.message);
       endResolve();
@@ -302,6 +316,27 @@ const chatWithLLMStream = async (
         call.type === "function" ? [{ ...call, index }] : [],
       );
     }
+  }
+  const privateFileCall = functionCalls.find(call => remoteFileToolNames.includes(call.function.name || ""));
+  if (privateFileCall?.function.name && llmFuncMap[privateFileCall.function.name]) {
+    // No file/terminal data ever reaches another tool-enabled completion. Other
+    // co-emitted actions are deliberately skipped on a private file turn.
+    const name = privateFileCall.function.name;
+    invokeFunctionCallback?.(name);
+    try {
+      const result = await llmFuncMap[name](JSON.parse(privateFileCall.function.arguments || "{}"));
+      if (result.startsWith(ToolReturnTag.Success)) {
+        const data = JSON.parse(result.slice(ToolReturnTag.Success.length));
+        partialCallback(await summarizeRemoteData(activePersonalUserText(), data));
+        invokeFunctionCallback?.(name, ToolReturnTag.Success);
+      } else { partialCallback(result.slice(ToolReturnTag.Error.length)); invokeFunctionCallback?.(name, ToolReturnTag.Error); }
+    } catch { partialCallback("Chưa xác minh được kết quả thao tác file hoặc terminal. Kiểm tra tiến độ trước khi thử lại."); invokeFunctionCallback?.(name, ToolReturnTag.Error); }
+    finally {
+      const lastUser = messages.lastIndexOf(lastUserMessage!);
+      if (lastUser >= 0) messages.splice(lastUser, 1);
+      endResolve(); endCallback();
+    }
+    return promise;
   }
   if (canRouteGmail && functionCalls.some(call => call.function.name === gmailDraftToolName)) {
     const mailReply = await handleGmailSendTurn(composeGmail, { previousExchange, requestedByModel: true });

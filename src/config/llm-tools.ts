@@ -7,6 +7,11 @@ import { addWebSearchTools } from "./web-search";
 import { addLocalMemoryTools } from "./local-memory";
 import { addMemPalaceTools } from "./mempalace";
 import { addHarnessCommandTools } from "./harness-command";
+import { addEnvironmentTools } from "./environment-tools";
+import { addSystemTools } from "./system-tools";
+import { addRemoteFileTools } from "./remote-file-tools";
+import { addRemotePcTools } from "./remote-pc-tools";
+import { addDeviceFeatureTools } from "./device-features";
 import { addReminderTools } from "./reminder-tools";
 import { addGmailTool } from "../cloud-api/gmail-read";
 import { pluginRegistry } from "../plugin";
@@ -52,8 +57,13 @@ addWebSearchTools(pluginTools);
 addLocalMemoryTools(pluginTools);
 addMemPalaceTools(pluginTools);
 addHarnessCommandTools(pluginTools);
+addSystemTools(pluginTools);
+addEnvironmentTools(pluginTools);
+addRemotePcTools(pluginTools);
+addRemoteFileTools(pluginTools);
 addReminderTools(pluginTools);
 addGmailTool(pluginTools);
+addDeviceFeatureTools(pluginTools);
 
 // ── Exported aggregated tool lists ──────────────────────────
 export const llmTools: LLMTool[] = [...pluginTools];

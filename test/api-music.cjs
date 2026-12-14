@@ -4,17 +4,18 @@ const http = require('node:http');
 const {EventEmitter} = require('node:events');
 const {PassThrough} = require('node:stream');
 const cp = require('node:child_process');
-let spawns=[],display=[],restores=0,release=()=>Promise.resolve();
+let duckCalls=[],spawns=[],display=[],restores=0,release=()=>Promise.resolve();
 cp.spawn=(command,args)=>{
   const child=new EventEmitter();
   child.stdin=new PassThrough();child.stdout=new PassThrough();child.stderr=new PassThrough();
-  child.kill=()=>{setImmediate(()=>child.emit('exit',0,'SIGINT'));return true;};
+  child.pid=10000+spawns.length;child.signals=[];child.kill=signal=>{child.signals.push(signal);if(!['SIGSTOP','SIGCONT'].includes(signal))setImmediate(()=>child.emit('exit',0,signal));return true;};
   spawns.push({command,args,child});return child;
 };
 function stub(id,exports) {
   const file=require.resolve(id);
   require.cache[file]={id:file,filename:file,loaded:true,exports};
 }
+stub('../dist/device/music-ducker',{MusicDucker:class{clear(){}restoreBeforeStop(){}async set(pid,percent,current){if(current())duckCalls.push({pid,percent});return current()}async restore(current){return current()}}});
 stub('../dist/device/audio',{releaseAudioPlayer:()=>release(),restoreAudioPlayer:()=>restores++});
 stub('../dist/device/display',{display:status=>display.push(status)});
 stub('../dist/device/web-audio-bridge',{webAudioBridge:{isAvailable:()=>false}});
@@ -173,4 +174,20 @@ test('LAN API music search and deferred player',async t=>{
     await new Promise(r=>setTimeout(r,1050));assert.equal(spawns.length,count);
     player.onPlaybackEnd(null);
   });
+  await t.test('conversation pause on default sink keeps song/position and resumes the same decoder',async()=>{
+    const p=getLocalMusicPlayer({...env,ALSA_OUTPUT_DEVICE:'default'});
+    const gen=p.beginRemoteSearch();p.prepareRemoteTrack({url:'http://example.test/audio',title:'Paused song',durationMs:300000},gen);
+    p.startPendingPlayback();await tick();const child=spawns.at(-1).child;child.stdout.write('out_time_us=12000000\n');
+    const count=spawns.length;p.pauseForConversation();assert.equal(p.hasPausedMusic(),true);assert.equal(p.isMusicPlaying(),false);assert.equal(p.getCurrentTrack().title,'Paused song');assert(child.signals.includes('SIGSTOP'));
+    await p.talkOverMusic();assert.equal(p.isMusicPlaying(),true);assert.equal(p.hasPausedMusic(),true);assert(duckCalls.some(c=>c.percent===60));
+    const n=display.length;child.stdout.write('out_time_us=14000000\n');assert.equal(display.length,n,'music lyrics cannot overwrite spoken reply');
+    p.startPendingPlayback();await tick();assert.equal(p.isMusicPlaying(),true);assert.equal(spawns.length,count);assert(child.signals.includes('SIGCONT'));
+    p.pauseForConversation();p.stop();await tick();p.startPendingPlayback();await tick();assert.equal(p.hasPausedMusic(),false);assert.equal(p.isMusicPlaying(),false);assert.equal(spawns.length,count);
+    // A newer question must invalidate an in-flight resume while TTS releases.
+    const next=p.beginRemoteSearch();p.prepareRemoteTrack({url:'http://example.test/audio',title:'Next',durationMs:300000},next);p.startPendingPlayback();await tick();
+    p.pauseForConversation();let done;release=()=>new Promise(resolve=>done=resolve);p.startPendingPlayback();p.pauseForConversation();done();await tick();assert.equal(p.hasPausedMusic(),true);assert.equal(p.isMusicPlaying(),false);release=()=>Promise.resolve();p.stop();await tick();
+    // Restore this test's original singleton for the remaining legacy checks.
+    getLocalMusicPlayer(env);
+  });
+
 });

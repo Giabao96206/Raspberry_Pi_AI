@@ -260,3 +260,17 @@ test('review can recover short confirmation and the expiry still prevents old ma
   }
   assert.equal(deliveries.length, before + 1);
 });
+
+test('mailbox reads bypass even an active draft and a model request cannot turn them into composition',async()=>{
+ await turn('Hủy bản nháp');
+ const request='kiểm tra gmail của tôi xem có tin nào mới từ openAI về cụ 2500 credits không';
+ const before=deliveries.length;
+ assert.equal(await turn(request,noCompose),undefined);
+ await turn(command,async()=>({...draft}));
+ assert.equal(await turn(request,noCompose),undefined);
+ const routed=await withMemoryTurn(request,()=>true,()=>handleGmailSendTurn(noCompose,{requestedByModel:true}));
+ assert.equal(routed,undefined);assert.equal(deliveries.length,before);
+ // A stale shorthand cannot send the previous draft after switching to reading.
+ assert.match(await turn('Gửi nó đi'),/Gửi email này/);assert.equal(deliveries.length,before);
+ await turn('Hủy bản nháp');
+});

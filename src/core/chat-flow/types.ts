@@ -1,5 +1,7 @@
 import { StreamResponser } from "../StreamResponsor";
 import type { WhisplayIMApprovalRequest } from "../../device/im-bridge";
+import type { SystemActionRequest } from "../../config/system-tools";
+import type { TaskEvent } from "../device-tasks";
 
 export type FlowName =
   | "sleep"
@@ -11,7 +13,10 @@ export type FlowName =
   | "answer"
   | "image"
   | "approval"
-  | "external_answer";
+  | "external_answer"
+  | "gmail_notification"
+  | "system_confirmation"
+  | "device_task_event";
 
 export type FlowStateHandler = (ctx: ChatFlowContext) => void;
 
@@ -39,6 +44,15 @@ export interface ChatFlowContext {
   pendingExternalChime?: boolean;
   lastUserRequest?: { text: string; at: number };
   pendingApprovalRequest: WhisplayIMApprovalRequest | null;
+  pendingSystemAction?: SystemActionRequest;
+  handleSystemConfirmationReply?: (text: string) => boolean;
+  cancelSystemConfirmation?: () => void;
+  pendingDeviceTaskEvent?: TaskEvent;
+  handleDeviceTaskReply?: (text: string) => boolean;
+  cancelDeviceTaskEvent?: () => void;
+  pendingGmailMessageId?: string;
+  handleGmailNotificationReply?: (text: string) => boolean;
+  cancelGmailNotification?: () => void;
   currentExternalEmoji: string;
   isFromWakeListening: boolean;
   enterMusicAfterAnswer: boolean;

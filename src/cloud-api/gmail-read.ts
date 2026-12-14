@@ -1,10 +1,11 @@
+import { formatMailSender } from "../utils/mail-sender";
 import fs from "fs";
 import path from "path";
 import { activePersonalUserText } from "../config/local-memory";
 import { foldMemoryText } from "../config/personal-facts";
 import { memoryDir } from "../utils/dir";
 import { LLMTool, ToolReturnTag } from "../type";
-import { proxyFetch } from "./proxy-fetch";
+import { gmailFetch as proxyFetch } from "./gmail-fetch";
 import { webDisplayIsPrivate } from "../device/web-auth";
 
 export const gmailToolName = "readGmail";
@@ -25,7 +26,9 @@ type MimePart = {
 };
 type GmailMessage = { id: string; snippet?: string; payload?: MimePart };
 
-export class GmailError extends Error {}
+export class GmailError extends Error {
+  constructor(message: string, public readonly status?: number) { super(message); }
+}
 
 let cachedToken: { value: string; refreshToken: string; expires: number; scopes: string[] } | undefined;
 
@@ -104,7 +107,7 @@ export async function gmailGet<T>(url: URL, signal: AbortSignal): Promise<T> {
     if (response.status === 401) cachedToken = undefined;
     throw new GmailError(response.status === 401 || response.status === 403
       ? "Google từ chối quyền đọc Gmail. Kiểm tra Gmail API và quyền của tài khoản đã kết nối."
-      : "Không đọc được thư từ Gmail. Hãy thử lại sau.");
+      : "Không đọc được thư từ Gmail. Hãy thử lại sau.", response.status);
   }
   return await response.json() as T;
 }
@@ -159,20 +162,33 @@ function describe(message: GmailMessage, includeBody: boolean) {
   };
 }
 
+/** Fetch only From; do not download subject, snippet or body before consent. */
+export async function readGmailSender(id: string, signal: AbortSignal): Promise<string> {
+  const url = new URL(`${gmailUrl}/${encodeURIComponent(id)}`);
+  url.searchParams.set("format", "metadata");
+  url.searchParams.set("metadataHeaders", "From");
+  url.searchParams.set("fields", "payload(headers)");
+  const message = await gmailGet<Pick<GmailMessage, "payload">>(url, signal);
+  return formatMailSender(header(message.payload, "from"));
+}
+
+export async function readGmailMessage(id: string, includeBody: boolean, signal: AbortSignal) {
+  const detail = new URL(`${gmailUrl}/${encodeURIComponent(id)}`);
+  detail.searchParams.set("format", includeBody ? "full" : "metadata");
+  if (!includeBody) {
+    for (const name of ["From", "Subject", "Date"]) detail.searchParams.append("metadataHeaders", name);
+  }
+  return describe(await gmailGet<GmailMessage>(detail, signal), includeBody);
+}
+
 export async function readMailbox(query: string, limit: number, includeBody: boolean) {
   const signal = AbortSignal.timeout(12_000);
   const url = new URL(gmailUrl);
   url.searchParams.set("q", query || "in:inbox");
   url.searchParams.set("maxResults", String(limit));
   const list = await gmailGet<{ messages?: { id: string }[] }>(url, signal);
-  return await Promise.all((list.messages || []).slice(0, limit).map(async ({ id }) => {
-    const detail = new URL(`${gmailUrl}/${encodeURIComponent(id)}`);
-    detail.searchParams.set("format", includeBody ? "full" : "metadata");
-    if (!includeBody) {
-      for (const name of ["From", "Subject", "Date"]) detail.searchParams.append("metadataHeaders", name);
-    }
-    return describe(await gmailGet<GmailMessage>(detail, signal), includeBody);
-  }));
+  return await Promise.all((list.messages || []).slice(0, limit).map(({ id }) =>
+    readGmailMessage(id, includeBody, signal)));
 }
 
 export function addGmailTool(tools: LLMTool[]): void {

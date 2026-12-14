@@ -1,4 +1,5 @@
 import fs from "fs";
+import { MusicDucker } from "./music-ducker";
 import path from "path";
 import { spawn, ChildProcessWithoutNullStreams } from "child_process";
 import { getAudioDurationInSeconds } from "get-audio-duration";
@@ -106,6 +107,11 @@ class LocalMusicPlayer {
   private currentTrack: Track | null = null;
   private preloadPromise: Promise<void> | null = null;
   private isPlaying: boolean = false;
+  private paused = false;
+  private conversation = false;
+  private ducker = new MusicDucker();
+  private resumeRevision = 0;
+  private pausedPositionMs = 0;
   private continuousPlay: boolean = false; // Whether to auto-play next track
   private pendingTrack: Track | null = null;
   private pendingContinuous: boolean = false;
@@ -163,6 +169,7 @@ class LocalMusicPlayer {
     const track = this.currentTrack;
     if (!track?.remote || !this.isPlaying) return;
     this.remotePositionMs = positionMs;
+    if (this.conversation) return;
     const line = lyricAtPosition(track.lyrics || [], positionMs);
     const text = line?.text || track.title;
     const changed = text !== this.lastLyricText;
@@ -331,10 +338,10 @@ class LocalMusicPlayer {
     }
   }
 
-  private startProgressTimer(durationMs: number): void {
+  private startProgressTimer(durationMs: number, positionMs = 0): void {
     this.stopProgressTimer();
     this.currentTrackDurationMs = durationMs;
-    this.playbackStartTime = Date.now();
+    this.playbackStartTime = Date.now() - positionMs;
     // Send initial progress
     try {
       lazyDisplay().display({ music_progress: 0, music_duration_ms: durationMs });
@@ -344,6 +351,7 @@ class LocalMusicPlayer {
         this.stopProgressTimer();
         return;
       }
+      if (this.conversation) return;
       const elapsed = Date.now() - this.playbackStartTime;
       const progress = Math.min(1, elapsed / this.currentTrackDurationMs);
       try {
@@ -363,16 +371,19 @@ class LocalMusicPlayer {
 
   private stopCurrentProcess(): void {
     this.playbackGeneration++;
+    if (this.currentProcess?.pid) this.ducker.restoreBeforeStop(this.currentProcess.pid);
+    this.ducker.clear(); this.conversation = false;
 
     if (webAudioBridge.isAvailable()) {
       webAudioBridge.stopPlayback();
     }
 
     if (!this.currentProcess) {
-      this.currentTrack = null;
+      this.currentTrack = null; this.paused = false;
       return;
     }
     try {
+      if (this.paused) this.currentProcess.kill("SIGCONT");
       this.currentProcess.kill("SIGINT");
     } catch {
       try {
@@ -381,6 +392,7 @@ class LocalMusicPlayer {
     }
     this.currentProcess = null;
     this.currentTrack = null;
+    this.paused = false;
   }
 
   /**
@@ -427,6 +439,12 @@ class LocalMusicPlayer {
     proc.on("exit", (code, signal) => {
       if (gen !== this.playbackGeneration) return;
 
+      if (this.conversation && (signal || code !== 0)) {
+        console.warn("[Music] Background stream failed during conversation; preserving speech.");
+        this.currentProcess = null; this.currentTrack = null; this.isPlaying = false;
+        this.paused = false; this.conversation = false; this.ducker.clear(); this.stopProgressTimer();
+        lazyAudio().restoreAudioPlayer(); return;
+      }
       if (signal || code !== 0) {
         console.error(`[Music] Playback failed: code=${code} signal=${signal}${stderr.trim() ? `: ${stderr.trim().slice(-1000)}` : ""}`);
         this.currentProcess = null;
@@ -705,14 +723,76 @@ class LocalMusicPlayer {
   }
 
   startPendingPlayback(): void {
-    if (!this.pendingTrack) return;
+    if (!this.pendingTrack) { if (this.hasPausedMusic()) void this.resume(); return; }
     const track = this.pendingTrack;
     const continuous = this.pendingContinuous;
     this.pendingTrack = null;
     void this.startPlayback(track, continuous);
   }
 
+  pauseForConversation(): void {
+    this.resumeRevision++;
+    // Invalidate a late replacement search while retaining an already paused song.
+    this.preparationGeneration++;
+    this.pendingTrack = null;
+    if (this.paused) { this.muteForCapture(); lazyAudio().restoreAudioPlayer(); return; }
+    // Native default/pulse output can coexist with TTS. Raw ALSA and browser
+    // playback keep their previous stop behavior rather than locking TTS out.
+    if (!this.isPlaying || !this.currentProcess || !["default", "pulse"].includes(this.alsaOutputDevice || "")) { this.stop(); return; }
+    try {
+      if (!this.currentProcess.kill("SIGSTOP")) throw new Error("pause refused");
+      this.pausedPositionMs = this.currentTrack?.remote ? this.remotePositionMs : Math.max(0, Date.now()-this.playbackStartTime);
+      this.paused = true; this.conversation = true; this.isPlaying = false;
+      this.muteForCapture();
+      this.stopProgressTimer();
+      lazyAudio().restoreAudioPlayer();
+      console.log("[Music] Paused for conversation");
+    } catch { this.stop(); }
+  }
+
+  hasPausedMusic(): boolean { return (this.paused || this.conversation) && Boolean(this.currentProcess && this.currentTrack); }
+
+  private muteForCapture(): void {
+    const child = this.currentProcess, revision = this.resumeRevision;
+    if (child?.pid) void this.ducker.set(child.pid, 0, () => this.currentProcess === child && this.paused && revision === this.resumeRevision);
+  }
+
+  async talkOverMusic(): Promise<void> {
+    const child = this.currentProcess, revision = this.resumeRevision, gen = this.playbackGeneration;
+    const current = () => this.conversation && this.currentProcess === child && this.resumeRevision === revision && this.playbackGeneration === gen;
+    if (!child?.pid || !this.hasPausedMusic()) return;
+    const configured = Number(process.env.MUSIC_DUCK_PERCENT ?? 60);
+    const percent = Number.isFinite(configured) ? Math.max(0, Math.min(100, configured)) : 60;
+    if (!await this.ducker.set(child.pid, percent, current) || !current()) return;
+    try {
+      const wasPaused = this.paused;
+      if (this.paused && !child.kill("SIGCONT")) throw new Error("Cannot resume background music");
+      if (wasPaused && !this.currentTrack?.remote) this.playbackStartTime = Date.now()-this.pausedPositionMs;
+      this.paused = false; this.isPlaying = true;
+      lazyAudio().restoreAudioPlayer();
+    } catch { this.stop(); }
+  }
+
+  private async resume(): Promise<void> {
+    const gen = this.playbackGeneration, child = this.currentProcess, revision = this.resumeRevision;
+    await lazyAudio().releaseAudioPlayer();
+    const current = () => Boolean(child && this.currentProcess === child && gen === this.playbackGeneration && revision === this.resumeRevision && this.hasPausedMusic());
+    if (!current()) return;
+    const restored = await this.ducker.restore(current);
+    if (!current()) return;
+    if (!restored) { console.warn("[Music] Cannot restore music stream volume; stopping it."); this.stop(); this.playbackEndCallback?.(); return; }
+    try {
+      const position = this.paused ? this.pausedPositionMs : Math.max(0, Date.now()-this.playbackStartTime);
+      if (this.paused && !child!.kill("SIGCONT")) throw new Error("resume refused");
+      this.paused = false; this.conversation = false; this.isPlaying = true;
+      if (this.currentTrack?.remote) this.updateRemotePosition(this.remotePositionMs, true);
+      else this.startProgressTimer(this.currentTrackDurationMs, position);
+      console.log("[Music] Resumed after conversation");
+    } catch { this.stop(); this.playbackEndCallback?.(); }
+  }
+
   stop(): void {
+    this.resumeRevision++;
     this.lyricsController?.abort();
     this.lyricsController = undefined;
     this.preparationGeneration++;
@@ -775,6 +855,10 @@ export const getLocalMusicPlayer = (env: Record<string, string | undefined>): Lo
 export const stopMusicPlayback = (): void => {
   localMusicPlayerInstance?.stop();
 };
+
+export const pauseMusicForConversation = (): void => { localMusicPlayerInstance?.pauseForConversation(); };
+export const talkOverMusic = (): void => { void localMusicPlayerInstance?.talkOverMusic(); };
+export const hasPausedMusic = (): boolean => localMusicPlayerInstance?.hasPausedMusic() ?? false;
 
 export const isMusicPlaying = (): boolean => {
   return localMusicPlayerInstance?.isMusicPlaying() ?? false;

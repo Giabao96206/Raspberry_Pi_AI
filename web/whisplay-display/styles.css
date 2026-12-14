@@ -510,3 +510,13 @@ body {
     justify-content: center;
   }
 }
+
+.environment-card { min-width: 190px; }
+.environment-readings { margin: 0; display: grid; gap: 12px; }
+.environment-readings > div { border-bottom: 1px solid rgba(255,255,255,.07); padding-bottom: 9px; }
+.environment-readings dt { font-size: 12px; color: var(--muted); }
+.environment-readings dd { margin: 3px 0 0; font-size: 25px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.environment-readings small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.environment-note { margin-top: 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.environment-status { margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--accent); }
+.environment-card[data-state="error"] .environment-status { color: #ffc587; }

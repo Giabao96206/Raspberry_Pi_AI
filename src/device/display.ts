@@ -5,7 +5,7 @@ import { Socket } from "net";
 import { getCurrentTimeTag } from "../utils";
 import { WebDisplayServer } from "./web-display";
 import { webAudioBridge } from "./web-audio-bridge";
-import { OledDisplayService } from "./oled-display";
+import { OledDisplayService, type OledControl } from "./oled-display";
 import { robotNavigationService } from "./robot-navigation";
 import dotEnv from "dotenv";
 
@@ -86,6 +86,10 @@ export class WhisplayDisplay {
   private oledDisplay: OledDisplayService | null = null;
   private oledRobotTimer: NodeJS.Timeout | null = null;
   private oledRobotPolling = false;
+  controlOled(control: OledControl): Promise<unknown> {
+    if (!this.oledDisplay) return Promise.reject(new Error("OLED chưa được bật."));
+    return this.oledDisplay.control(control);
+  }
   private deviceEnabled: boolean;
   private cameraEnabled: boolean;
   private receiveBuffer = "";
@@ -637,6 +641,7 @@ export class WhisplayDisplay {
 const displayInstance = new WhisplayDisplay();
 
 export const display = displayInstance.display.bind(displayInstance);
+export const controlOled = displayInstance.controlOled.bind(displayInstance);
 export const getCurrentStatus =
   displayInstance.getCurrentStatus.bind(displayInstance);
 export const onButtonPressed =

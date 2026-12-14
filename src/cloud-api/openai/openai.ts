@@ -5,7 +5,7 @@ dotenv.config();
 const openAiAPIKey = process.env.OPENAI_API_KEY;
 const openAiBaseURL = process.env.OPENAI_API_BASE_URL;
 // OpenAI LLM
-export const openaiLLMModel = process.env.OPENAI_LLM_MODEL || "gpt-5";
+export const openaiLLMModel = process.env.OPENAI_LLM_MODEL || "gpt-5.5";
 export const openaiVisionModel =
   process.env.OPENAI_VISION_MODEL || process.env.OPENAI_LLM_MODEL || "gpt-4.1-mini";
 // OpenAI Image Generation

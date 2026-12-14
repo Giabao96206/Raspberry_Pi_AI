@@ -22,6 +22,7 @@ import {
   type WebAudioBridgeServer,
 } from "./web-audio-bridge";
 import type { Status } from "./display";
+import { environmentWebReader } from "./web-environment";
 import { createWebAuth } from "./web-auth";
 
 type ButtonHandler = () => void;
@@ -161,6 +162,14 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       ctx.set("Cache-Control", "no-store");
       ctx.type = "text/html";
       ctx.body = fs.createReadStream(path.join(staticRoot, "index.html"));
+    });
+
+    this.router.get("/api/environment", async (ctx) => {
+      ctx.set("Cache-Control", "no-store");
+      const state = await environmentWebReader.snapshot();
+      if (!state.ok) { ctx.status = state.disabled ? 200 : 503; ctx.body = state; return; }
+      ctx.body = { ok: true, ...state.reading, measuredAt: new Date(state.reading.at).toISOString(),
+        age_ms: Math.max(0, Date.now() - state.reading.at), update_interval_ms: 5000 };
     });
 
     this.router.get("/image", (ctx) => {

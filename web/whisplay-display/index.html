@@ -68,6 +68,17 @@
       </div>
     </div>
     <div class="side">
+      <section lang="vi" class="card environment-card" aria-labelledby="environmentTitle" id="environmentCard">
+        <div class="title" id="environmentTitle">Môi trường · BMP180</div>
+        <dl class="environment-readings">
+          <div><dt>Nhiệt độ cảm biến</dt><dd><span id="environmentTemperature">—</span> <small>°C</small></dd></div>
+          <div><dt>Áp suất tại chỗ</dt><dd><span id="environmentPressure">—</span> <small>hPa</small></dd></div>
+          <div><dt>Độ cao ước tính</dt><dd><span id="environmentAltitude">—</span> <small>m</small></dd></div>
+        </dl>
+        <div class="environment-note" id="environmentReference">Độ cao tính theo áp suất tham chiếu.</div>
+        <div class="environment-note">Nhiệt từ Pi có thể ảnh hưởng số đo. Thời tiết và áp suất tham chiếu ảnh hưởng độ cao.</div>
+        <div class="environment-status" id="environmentStatus" role="status">Đang lấy số đo…</div>
+      </section>
       <div class="card">
         <div class="title">RGB LED</div>
         <div class="led" id="led"></div>
@@ -98,5 +109,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/environment.js?v=1" defer></script>
 </body>
 </html>

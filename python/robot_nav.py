@@ -25,6 +25,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 try:
+    from motion_sequence import MotionSequence, validate_steps
+except ImportError:
+    from .motion_sequence import MotionSequence, validate_steps
+
+try:
     from vision_obstacle import VisionObstacleDetector
 except ImportError:
     from .vision_obstacle import VisionObstacleDetector
@@ -203,57 +208,10 @@ class MotorController:
         self._close_transport()
 
 
-class Vl53l0x:
-    def __init__(self) -> None:
-        self.available = False
-        self.error = ""
-        self.sensor = None
-        self.enabled = env_bool("ROBOT_VL53L0X_ENABLED", True)
-        self.last_connect_attempt = 0.0
-        if not self.enabled:
-            return
-        self._connect()
-
-    def _connect(self) -> None:
-        self.last_connect_attempt = time.monotonic()
-        try:
-            # Blinka 9 may otherwise prompt on stdin to install optional GPIO
-            # packages. stdin is reserved for the navigation JSON protocol.
-            os.environ.setdefault("BLINKA_SKIP_DEPENDENCY_CHECK", "1")
-            import board  # type: ignore
-            import busio  # type: ignore
-            import adafruit_vl53l0x  # type: ignore
-
-            with shared_i2c_lock():
-                i2c = busio.I2C(board.SCL, board.SDA)
-                self.sensor = adafruit_vl53l0x.VL53L0X(i2c)
-            self.available = True
-            self.error = ""
-            log("VL53L0X ready")
-        except Exception as exc:
-            self.sensor = None
-            self.available = False
-            self.error = str(exc)
-            log(f"VL53L0X unavailable: {exc}")
-
-    def read_mm(self) -> Optional[int]:
-        if not self.enabled:
-            return None
-        if not self.available or self.sensor is None:
-            if time.monotonic() - self.last_connect_attempt >= 5.0:
-                self._connect()
-            if not self.available or self.sensor is None:
-                return None
-        try:
-            with shared_i2c_lock():
-                value = int(self.sensor.range)
-            # The driver can return 8191 for a failed range measurement.
-            return value if 0 < value < 8191 else None
-        except Exception as exc:
-            self.error = str(exc)
-            self.available = False
-            self.sensor = None
-            return None
+try:
+    from distance_sensor import Vl53l0x
+except ImportError:
+    from .distance_sensor import Vl53l0x
 
 
 class RobotNavigation:
@@ -269,6 +227,8 @@ class RobotNavigation:
         self.lock = threading.RLock()
         self.running = True
         self.mode = "idle"
+        self.motion_plan = None
+        self.motion_plan_ready_until = 0.0
         self.simulation = env_bool("ROBOT_SIMULATION", True)
         self.autonomous = False
         self.last_error = ""
@@ -708,6 +668,67 @@ class RobotNavigation:
         else:
             self._set_motion("F")
 
+    def start_motion_sequence(self, steps, repeat=1):
+        normalized = validate_steps(steps, repeat, self.turn_rate_dps, self.speed_mps)
+        with self.lock:
+            if self.mode not in {'idle', 'blocked', 'error'}:
+                raise RuntimeError('Stop the current robot activity before starting another plan')
+            if self.simulation and self.motor.enabled:
+                raise RuntimeError('Disable physical motors before simulation')
+            if self.motor.enabled:
+                if any(s['action'] == 'backward' for s in normalized):
+                    raise RuntimeError('Physical reverse needs rear obstacle sensing; currently simulation-only')
+                if not self.tof.available:
+                    raise RuntimeError('A working VL53L0X is required for physical motion plans')
+                if not self.motor.connect():
+                    raise RuntimeError(f'Arduino UART unavailable: {self.motor.error}')
+            self._set_motion('S')
+            self.motion_plan = MotionSequence(normalized)
+            self.motion_plan_ready_until = time.monotonic() + 3
+            self.current_node_id = None  # Manual motion invalidates a saved-node anchor.
+            self.mode = 'motion_sequence'
+            self.autonomous = False
+            self.avoidance_phase = ''
+            self.last_error = ''
+            self._set_camera_active(True)
+            return {'accepted': True, 'plan': self.motion_plan.snapshot(), 'status': self.status()}
+
+    def _motion_sequence_step(self):
+        plan = self.motion_plan
+        if not plan or plan.state != 'running':
+            self._set_motion('S')
+            self.mode = 'idle'
+            return
+        now = time.monotonic()
+        step = plan.steps[plan.index] if plan.index < len(plan.steps) else None
+        reason = ''
+        if step and step['action'] != 'wait':
+            if self.motor.enabled and (not self.tof.available or self.distance_mm is None):
+                reason = 'No valid VL53L0X reading'
+            obstacle, vision = self._obstacle_reason()
+            if obstacle:
+                reason = obstacle
+            if self.motor.enabled and self.vision.available and not vision.get('frame_at'):
+                reason = reason or 'No fresh camera obstacle frame'
+        if reason:
+            # Initial sensor/camera readiness may settle while stationary. After
+            # movement starts, any missing/blocked reading cancels the whole plan.
+            if plan.last_tick is None and now < self.motion_plan_ready_until and reason in ('No valid VL53L0X reading', 'No fresh camera obstacle frame'):
+                self._set_motion('S')
+                return
+            plan.cancel(reason, 'blocked')
+            self._set_motion('S')
+            self.mode = 'blocked'
+            self.last_error = reason
+            self._set_camera_active(False)
+            return
+        command = plan.tick(now)
+        self._set_motion(command)
+        if plan.state != 'running':
+            self.mode = 'idle' if plan.state == 'completed' else 'error'
+            self.last_error = plan.reason
+            self._set_camera_active(False)
+
     def _loop(self) -> None:
         previous = time.monotonic()
         while self.running:
@@ -720,6 +741,8 @@ class RobotNavigation:
                     self._integrate_pose(dt)
                     if self.mode == "mapping":
                         self._mapping_step()
+                    elif self.mode == "motion_sequence":
+                        self._motion_sequence_step()
                     elif self.mode == "navigating":
                         self._navigation_step()
                     elif self.motion_command != "S":
@@ -727,6 +750,7 @@ class RobotNavigation:
             except Exception as exc:
                 with self.lock:
                     self.last_error = str(exc)
+                    if self.motion_plan and self.motion_plan.state == "running": self.motion_plan.cancel(str(exc), "error")
                     self.mode = "error"
                     # Do not spend another full reconnect cycle while handling
                     # an already-failed motor command. Arduino's watchdog stops
@@ -744,6 +768,7 @@ class RobotNavigation:
                 "autonomous": self.autonomous,
                 "pose": {key: round(value, 4) for key, value in self.pose.items()},
                 "motion": self.motion_command,
+                "motion_plan": self.motion_plan.snapshot() if self.motion_plan else None,
                 "distance_mm": self.distance_mm,
                 "heading_source": "estimated",
                 "current_node_id": self.current_node_id,
@@ -775,6 +800,7 @@ class RobotNavigation:
 
     def start_mapping(self, reset: bool, autonomous: bool) -> dict[str, Any]:
         with self.lock:
+            if self.mode == "motion_sequence": raise RuntimeError("Stop the motion plan before mapping")
             if self.motor.enabled:
                 if autonomous and self.require_distance and not self.tof.available:
                     raise RuntimeError("VL53L0X is required before physical autonomous mapping")
@@ -797,6 +823,7 @@ class RobotNavigation:
 
     def stop(self) -> dict[str, Any]:
         with self.lock:
+            if self.motion_plan and self.motion_plan.state == "running": self.motion_plan.cancel("Stopped by user")
             self.mode = "idle"
             self.autonomous = False
             self.target_id = None
@@ -830,6 +857,7 @@ class RobotNavigation:
 
     def go_to(self, destination: str) -> dict[str, Any]:
         with self.lock:
+            if self.mode == "motion_sequence": raise RuntimeError("Stop the motion plan before navigation")
             if self.mode in {"mapping", "navigating"}:
                 self._set_motion("S")
             target = self._resolve_destination(destination)
@@ -857,7 +885,7 @@ class RobotNavigation:
 
     def clear_map(self) -> dict[str, Any]:
         with self.lock:
-            if self.mode in {"mapping", "navigating"}:
+            if self.mode in {"mapping", "navigating", "motion_sequence"}:
                 raise RuntimeError("stop the robot before clearing the map")
             for node in self.map_data.get("nodes", []):
                 filename = str(node.get("keyframe", ""))
@@ -874,6 +902,8 @@ class RobotNavigation:
             return self.map_data
 
     def handle(self, command: str, payload: dict[str, Any]) -> Any:
+        if command == "motion_sequence":
+            return self.start_motion_sequence(payload.get("steps"), payload.get("repeat", 1))
         if command == "status":
             return self.status()
         if command == "map":
@@ -893,10 +923,15 @@ class RobotNavigation:
 
     def close(self) -> None:
         self.running = False
-        self.motor.close()
+        with self.lock:
+            self.mode = "idle"
+            if self.motion_plan and self.motion_plan.state == "running": self.motion_plan.cancel("Worker closed")
+            self.motor.close()
+            self.motion_command = "S"
         self._set_camera_active(False)
         self.vision.close()
         self.worker.join(timeout=1.0)
+        self.tof.close()
 
 
 def main() -> int:

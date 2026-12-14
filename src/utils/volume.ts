@@ -1,4 +1,4 @@
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 import { readFileSync } from "fs";
 
 const soundCardName = process.env.SOUND_CARD_NAME || "";
@@ -63,8 +63,8 @@ const percentToAmixerValueMap = isUnifiedWhisplay
 
 const getVolumeValueFromAmixer = (): number => {
   const output = isUnifiedWhisplay
-    ? execSync(`amixer -c ${soundCardRef} cget name='${speakerControl}'`).toString()
-    : execSync(`amixer -c ${soundCardRef} get ${speakerControl}`).toString();
+    ? execFileSync("amixer", ["-c", soundCardRef, "cget", `name=${speakerControl}`], { encoding: "utf8", timeout: 3000 })
+    : execFileSync("amixer", ["-c", soundCardRef, "get", speakerControl], { encoding: "utf8", timeout: 3000 });
   if (isUnifiedWhisplay) {
     const unifiedMatch = output.match(/: values=(\d+)/);
     if (unifiedMatch && unifiedMatch[1]) {
@@ -81,7 +81,7 @@ const getVolumeValueFromAmixer = (): number => {
 };
 
 function logPercentToAmixerValue(logPercent: number): number {
-  if (logPercent < 0 || logPercent > 100) {
+  if (!Number.isFinite(logPercent) || logPercent < 0 || logPercent > 100) {
     throw new Error("logPercent must be between 0 and 100");
   }
   // 根据percentToAmixerValueMap获得amixerValue，曲线中间的值则根据线性插值
@@ -100,7 +100,19 @@ function logPercentToAmixerValue(logPercent: number): number {
   return 0; // Default to min if not found
 }
 
-export const getCurrentLogPercent = (): number => {
+export function getSinkVolume(): number {
+  const output = execFileSync("pactl", ["get-sink-volume", "@DEFAULT_SINK@"], { encoding: "utf8", timeout: 3000 });
+  const values = [...output.matchAll(/(\d+(?:\.\d+)?)%/g)].map(match => Number(match[1]));
+  if (!values.length) throw new Error("Không đọc được âm lượng thiết bị phát mặc định.");
+  return values.reduce((a,b)=>a+b,0)/values.length;
+}
+export function setSinkVolume(percent: number): number {
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error("Âm lượng cần từ 0 đến 100%.");
+  execFileSync("pactl", ["set-sink-volume", "@DEFAULT_SINK@", `${percent}%`], { timeout: 3000 });
+  return getSinkVolume();
+}
+export const getCurrentLogPercent = (backend = process.env.VOLUME_BACKEND): number => {
+  if (backend !== "amixer") return getSinkVolume();
   const value = getVolumeValueFromAmixer();
   // 根据当前驱动的 percentToAmixerValueMap 获得 logPercent，曲线中间的值则根据线性插值
   for (let i = 0; i < percentToAmixerValueMap.length - 1; i++) {
@@ -118,10 +130,8 @@ export const getCurrentLogPercent = (): number => {
   return 0;
 };
 
-export const setVolumeByAmixer = (logPercent: number): void => {
+export const setVolumeByAmixer = (logPercent: number, backend = process.env.VOLUME_BACKEND): void => {
+  if (backend !== "amixer") { setSinkVolume(logPercent); return; }
   const value = Math.round(logPercentToAmixerValue(logPercent));
-  const command = isUnifiedWhisplay
-    ? `amixer -c ${soundCardRef} cset name='${speakerControl}' ${value}`
-    : `amixer -c ${soundCardRef} set ${speakerControl} ${value}`;
-  execSync(command);
+  execFileSync("amixer", ["-c", soundCardRef, isUnifiedWhisplay ? "cset" : "set", isUnifiedWhisplay ? `name=${speakerControl}` : speakerControl, String(value)], { timeout: 3000 });
 };

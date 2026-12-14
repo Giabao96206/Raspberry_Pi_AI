@@ -46,7 +46,8 @@
     "openai": "^5.12.2",
     "undici": "^7.24.0",
     "uuid": "^11.1.0",
-    "ws": "^8.18.1"
+    "ws": "^8.18.1",
+    "@google-cloud/pubsub": "^5.3.1"
   },
   "devDependencies": {
     "@types/koa": "^2.13.12",
