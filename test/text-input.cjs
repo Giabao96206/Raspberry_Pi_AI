@@ -1,3 +1,5 @@
+// Never let fixture turns touch the owner's USB archive, even when .env enables it.
+process.env.MEMORY_ARCHIVE_DIR='';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -52,6 +54,31 @@ test('typed questions replace speech, music and other active flows',()=>{
 test('empty input does not interrupt anything',()=>{
   const ctx=context('music');submitTextInput(ctx,' ');
   assert.equal(ctx.answerId,10);assert.deepEqual(stops,[]);assert.equal(ctx.currentFlowName,'music');
+});
+
+test('typed mail follow-ups reach the notification flow during speech and after it ends',()=>{
+  const speaking=context('gmail_notification');
+  const replies=[];
+  speaking.handleGmailNotificationReply=text=>{replies.push(text);return true;};
+  submitTextInput(speaking,'tóm tắt đi');
+  assert.deepEqual(replies,['tóm tắt đi']);
+  assert.equal(speaking.currentFlowName,'gmail_notification');
+  assert.deepEqual(stops,[]);
+
+  const idle=context('sleep');
+  idle.gmailNotificationContext={messageId:'announced-id',expiresAt:Date.now()+120000};
+  const original=process.env.WHISPLAY_WEB_ENABLED;
+  process.env.WHISPLAY_WEB_ENABLED='false';
+  try {
+    submitTextInput(idle,'Có hẹn ngày nào không?');
+    flowStates.answer(idle);
+    assert.deepEqual(idle.transitions,['answer','gmail_notification']);
+    assert.equal(idle.pendingGmailNotificationReply,'Có hẹn ngày nào không?');
+    assert.equal(idle.gmailNotificationContext.messageId,'announced-id');
+  } finally {
+    if(original===undefined) delete process.env.WHISPLAY_WEB_ENABLED;
+    else process.env.WHISPLAY_WEB_ENABLED=original;
+  }
 });
 
 test('a direct typed system confirmation is consumed before interrupting the current flow',()=>{
@@ -145,4 +172,22 @@ test('VAD no-speech windows skip recognition and keep an active wake session lis
   } finally {
     if(old===undefined)delete process.env.SHERPA_VAD_ENABLED;else process.env.SHERPA_VAD_ENABLED=old;
   }
+});
+
+test('rejected Gmail tool attempts retain ordinary archive turns; successful private results opt out',async()=>{
+ const server=require('../dist/cloud-api/server'),memory=require('../dist/config/local-memory'),images=require('../dist/utils/image'),archive=require('../dist/memory/archive');
+ const saved=[server,memory,images,archive].map(object=>[object,{...object}]);
+ try{
+  Object.assign(memory,{prepareMemoryPrompt:async()=>'',withMemoryTurn:(_text,_current,run)=>run(),autoSaveExchange:()=>{}});
+  Object.assign(images,{clearPendingCapturedImgForChat:noop,getLatestDisplayImg:()=>''});
+  for(const result of [undefined,'[error] Chưa có yêu cầu đọc thư','[success]','[response]']){
+   let privateCalls=0,finished=0;
+   Object.assign(archive,{archiveEnabled:()=>true,trackArchiveTurn:()=>({id:'test',append:noop,private:()=>privateCalls++,finish:async()=>{finished++;}})});
+   server.chatWithLLMStream=async(_prompt,partial,end,_thinking,onTool)=>{onTool('readGmail');if(result!==undefined)onTool('readGmail',result);partial('Đã nhận nội dung trò chuyện.');end();};
+   const ctx=context('answer');Object.assign(ctx,{knowledgePrompts:[],resetToolCallDisplay:noop,updateAnswerDisplayText:noop,appendToolCallDisplay:noop,finishToolCallDisplay:noop,
+     streamResponser:{partial:noop,endPartial:noop,getPlayEndPromise:()=>Promise.resolve(),stop:noop}});
+   flowStates.answer(ctx);await tick();await tick();
+   assert.equal(privateCalls,result?.startsWith('[success]')||result?.startsWith('[response]')?1:0);assert.equal(finished,1);
+  }
+ }finally{for(const [object,old] of saved){for(const key of Object.keys(object))delete object[key];Object.assign(object,old);}}
 });

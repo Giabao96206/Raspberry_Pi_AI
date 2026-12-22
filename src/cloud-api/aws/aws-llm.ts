@@ -15,7 +15,7 @@ import { shouldResetChatHistory, systemPrompt, updateLastMessageTime } from "../
 import { llmTools, llmFuncMap } from "../../config/llm-tools";
 import { FunctionCall, Message, ToolReturnTag } from "../../type";
 import { ChatWithLLMStreamFunction, SummaryTextWithLLMFunction } from "../interface";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import { extractToolResponse, stimulateStreamResponse } from "../../config/common";
 import { AWS_REGION, getAwsCredentials, hasAwsCredentials, awsBedrockModel } from "./aws";
 import {
@@ -173,7 +173,7 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
 
   let endResolve: () => void = () => { };
   const promise = new Promise<void>((resolve) => { endResolve = resolve; }).finally(() => {
-    fs.writeFileSync(path.join(chatHistoryDir, chatHistoryFileName), JSON.stringify(messages, null, 2));
+    writeChatHistorySnapshot(chatHistoryFileName, messages);
   });
 
   try {

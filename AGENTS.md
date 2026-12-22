@@ -1,8 +1,192 @@
 # Whisplay AI Chatbot - Agent Documentation
 
+## Animated web simulations
+
+- `animatedSimulation` in `src/config/simulation-tools.ts` generates Canvas 2D
+  drawing code using a separate bounded OpenAI call, returning only metadata to
+  the conversation. Owner/current-turn checks prevent late windows after an
+  interruption. The simulation category participates in relevant-tool routing.
+- `src/simulations/` keeps at most 12 simulations in RAM for an hour, exposes
+  authenticated/private no-store metadata and an opaque sandbox run route, and
+  emits WebSocket open/close events. No generated code is evaluated on Node or
+  Python, and no motors/credentials are available. USB chat retention is intact.
+- `simulation-panel.js` opens a large native modal. Minimize pauses playback;
+  restore stays paused, close/Escape destroys the frame/worker. Library buttons
+  reopen the most recent item in this process. Restart requires regeneration.
+- The nested `sandbox="allow-scripts"` frame has CSP denying network, forms,
+  frames and same-origin privilege. Generated drawing runs in a Blob worker
+  with OffscreenCanvas; the trusted frame terminates unresponsive code after
+  1.5s. Playback, time, next step, reset and parameter controls are trusted UI.
+  Generated visuals remain illustrative and need verification, not hardware data.
+- Test `TMPDIR=/dev/shm MEMORY_ARCHIVE_DIR= node --test test/simulations.cjs`;
+  fixtures exercise real browser CSP/worker, hung code, pause/minimize/close.
+  See `docs/animated-simulations.md`.
+
+## Personal travel map (motor scooter)
+
+- `src/maps/travel.ts` uses Photon for explicit place lookup and Valhalla FOSSGIS
+  `motor_scooter` for routes. `travelMap` in `src/config/travel-tools.ts` exposes
+  open/search/plan and asks for selection on ambiguous names. No Google keys,
+  paid search fallback, car-route substitution, or physical robot movement.
+- `/trip-map.html` uses locally vendored Leaflet 1.9.4 + OpenStreetMap tiles.
+  Main web opens a large native dialog via button or private WS `travel_map`
+  event. Preserve visible OSM attribution and the fix-map link. No tile prefetch.
+- Take standard alternatives + a shortest-distance candidate, discard flagged
+  or unverified highway routes. Rank estimated fuel cost; editable fuel assumptions
+  and per-route known fees must never imply unknown tolls are confirmed zero.
+  No guarantee of global cheapest total, current fuel price or live traffic.
+- `/api/travel/` shares authentication, privacy and same-origin write checks.
+  Endpoints are owner-configurable, not caller-supplied. Public demos are for
+  occasional personal use: requests coalesce/cache with 1.1s per-origin pacing,
+  bounded queue/timeout/body. Results live only in bounded RAM; chat text still
+  follows the USB archive. Never silently use public Nominatim as a substitute.
+- See `docs/travel-map.md`; verify with build, `MEMORY_ARCHIVE_DIR= node --test
+  test/travel-map.cjs` and `TMPDIR=/dev/shm node test/travel-map-panel.cjs`.
+
+## USB conversation archive
+
+- OpenAI request projection is optimized independently of USB storage:
+  `relevant-tools.ts` selects tool families per turn, with `discoverBotTools`
+  loading any deferred family (including unknown plugins) into the same tool
+  continuation. It never executes discovered tools itself or bypasses existing
+  Gmail/Zalo/privacy/confirmation gates. `systemPromptForTools` adds relevant
+  specialized guidance. `request-context.ts` sends up to four complete recent
+  exchanges / 18k characters of older context, always retaining the current
+  exchange intact. It must never mutate the raw provider history/archive.
+- Automatic memory injection filters relevant facts (plus communication style),
+  bounds excerpts to three hits, and keeps full archive search/paging available.
+  No retention/deletion/import policy changes. `[ContextBudget]` records only
+  counts/chars; Responses `[APIUsage]` records actual input/output/cached tokens,
+  never prompts or personal text. Verify `test/relevant-context.cjs`,
+  `test/tool-discovery.cjs`, existing Gmail tests and memory archive tests.
+
+- `MEMORY_ARCHIVE_DIR` enables the full-text SQLite archive in `src/memory/`
+  and `python/memory_archive.py`. This Pi uses
+  `/media/antiddos/E577-0BE2/whisplay-memory/`. `MEMORY_DIR` remains on the Pi
+  for OAuth, reminders and legacy settings; never move those credentials blindly.
+- `scripts/setup-memory-archive.py --directory <mounted USB folder>` imports
+  legacy SQLite and all available chat JSON without removing originals, updates
+  `.env`, and migrates the fixed profile into an editable memory entry. Import
+  markers prevent reimporting deleted material. Older source files can overlap.
+- Full user/assistant text is retained without the old truncation/retention cap.
+  `trackArchiveTurn` captures the request, streaming snapshots, completion or
+  interruption. Private Gmail/Zalo tool turns are purged. All provider rolling
+  snapshot writers use `utils/chat-history.ts` and stop duplicating logs on root
+  when the archive is enabled. Legacy behavior remains if not configured.
+- Only successful private Gmail/Zalo results opt a turn out of the archive;
+  rejected tool attempts must not delete ordinary dialogue. Gmail read intent
+  distinguishes accented `thư` from `thử`/`thứ`/`thu nhập`, with regression cases
+  in `test/gmail-intent.cjs` and `test/text-input.cjs`. A real-process restart
+  smoke test verified USB persistence and exact recall using two distinct PIDs;
+  its local evidence is `whisplay-memory/restart-test-report.json` on USB.
+- Worker transactions use SQLite FULL synchronous rollback journals and FTS5.
+  A missing/unmounted USB fails visibly and never falls back to writing root.
+  Retrieval uses excerpts/IDs, full-text paging, dates, and related memories on
+  each turn. Do not confuse prompt limits with archive retention.
+- `memory/analysis.ts` performs bounded background no-tools model requests using
+  the configured OpenAI account, merging summaries and evidence-linked facts.
+  The offline summary is extractive. Facts have current/historical versions,
+  source IDs, manual-edit precedence and deletion tombstones. Guest/unattributed
+  turns cannot become owner profile facts. Raw text remains separately stored.
+- Conversation consolidation runs after about 10 seconds idle and on graceful
+  Ctrl+C/SIGTERM. `core/shutdown.ts` awaits memory flush/finalization up to
+  `MEMORY_SHUTDOWN_TIMEOUT_MS` (45s default); display shutdown and the supervisor
+  share the grace period. A second Ctrl+C forces exit. The newest conversation
+  takes priority over backlog. Aborted/invalid API results stay pending, and boot
+  recovery marks orphaned streaming turns interrupted. Test with
+  `test/memory-finalization.cjs` and the Python archive tests. A live API smoke
+  test on a separate USB test database confirmed summary+facts before exit.
+- `/memory.html` provides search, full text, editing, current/prior profiles,
+  projects and deletion behind the existing private web access checks. Its API
+  is allowlisted and checks foreign origins. Raw conversation editing invalidates
+  derived facts/summary; stale AI jobs cannot restore deleted or edited sources.
+- See `docs/usb-personal-memory.md` for privacy, power-loss bounds and operation.
+  Test with `python3 -m unittest discover -s test -p test_memory_archive.py -v`,
+  `MEMORY_ARCHIVE_DIR= node --test test/memory-archive.cjs test/local-memory.cjs
+  test/text-input.cjs test/gmail-read.cjs test/gmail-send.cjs`, and
+  `node test/memory-panel.cjs`. Use temporary data and fake model completions.
+
+## Standalone Hand Arcade
+
+- Bot integration: `src/config/hand-games-tools.ts` exposes `handArcade`
+  list/start/stop/status. `src/device/hand-games.ts` owns the Python worker on
+  localhost:17890; `hand-games-routes.ts` proxies only allowlisted paths behind
+  existing web authentication. `hand-games-panel.js` automatically shows the
+  selected game in the chatbot page, retaining text input. Camera is on the Pi.
+  Test the tool and routes with `node --test test/hand-games.cjs`.
+- Games appear in a fixed floating window with minimize/restore/stop controls.
+  The embedded arcade shows the game beside a separate `/hand-games/camera.jpg`
+  preview with hand connections, fingertip highlights and pinch/gesture status.
+  Stale camera images become a placeholder; camera encoding is cached per frame.
+  Verify the window with `node test/hand-games-panel.cjs`.
+- Arcade panel assets are revisioned and served with no-store. The panel uses
+  the browser popover top layer where available, outside chatbot layout columns.
+  Its browser test loads the real chatbot HTML/CSS at 1920x1080 and checks the
+  window bounds, plus the embedded game and camera at desktop/mobile sizes.
+- Air painting uses a clipped white paper layer and replayable ink/eraser
+  strokes with per-stroke color/width. Gesture or explicit up/down pen modes,
+  six colors, four widths, undo and clear are exposed on web and the LCD toolbar.
+  Clear/undo lift the pen; lost tracking breaks strokes. Paint actions validate
+  bounded values in the Python HTTP worker. Pixel tests cover local erasing/undo.
+
+- `hand-games/` contains a separate Python camera-controlled arcade: star catch,
+  brick breaker, asteroid dodge, pinch-to-pop bubbles, air painting and RPS.
+  Run `bash hand-games/run.sh`; `--web-only` keeps the existing chatbot LCD,
+  and `--demo` uses browser pointer controls without camera/hardware.
+- MediaPipe Hand Landmarker runs locally in VIDEO mode on a worker thread,
+  with smoothing, pinch hysteresis and stale-frame/hand timeouts. Game rules
+  and the 240x280 Pillow renderer run independently; lost tracking pauses play.
+- Camera access reuses `python/camera.py`'s daemon and balances stream refs.
+  The arcade never stops the user's chatbot. Direct LCD mode refuses a busy
+  chatbot UI; a Whisplay daemon uses its app focus/framebuffer lifecycle.
+- `python3 hand-games/setup.py` reuses existing packages/models, chooses mounted
+  USB when the root disk has under 512 MB free, and copies source into USB
+  `whisplay-hand-games/app/`. On this Pi the runtime/model/scores live at
+  `/media/antiddos/E577-0BE2/whisplay-hand-games/`; local paths are in ignored
+  `settings.local.json`. An absent USB never falls back to writing on root.
+- The optional web mirror binds `127.0.0.1:17890` by default; LAN binding is
+  explicit. No camera frames are uploaded to an AI API or recorded by the game.
+  No motor commands are used. See `hand-games/README.md` for controls/setup.
+- Verify with `python3 -m unittest discover -s hand-games/tests -v` and
+  `python3 hand-games/app.py --check` (real model, synthetic blank image).
+
 > **Note:** This file is intended for AI coding agents. Please keep it updated when making architectural changes.
 
 ## Project Overview
+
+### SSH-managed HTTP TTS
+
+- With `TTS_SERVER=http` and `TTS_SSH_TUNNEL_ENABLED=true`, `src/index.ts`
+  starts the shared `src/device/tts-tunnel.ts` manager. HTTP TTS waits for it
+  before posting `{text}` to `TTS_LINK` and reconnects on a later request if SSH
+  exits. Loopback HTTP bypasses outbound proxies. The response must be WAV.
+- Default forwarding is `127.0.0.1:17860` to remote `127.0.0.1:7860`, using
+  `TTS_SSH_TARGET` and `TTS_SSH_CODEX_BIN`. Preserve `%n` in ProxyCommand because
+  environment IDs are case-sensitive. Keep SSH host verification and BatchMode.
+  The remote TTS application must already be running; SSH only forwards it.
+- The tunnel port must differ from `WHISPLAY_WEB_PORT` (17880 by default).
+  Occupied foreign ports, including manually started tunnels, produce an error;
+  never kill or borrow the listener. Only the owned SSH child is stopped on
+  graceful shutdown, with a bounded force-kill fallback. Concurrent TTS chunks
+  share startup; shutdown during startup must prevent spawning a late child.
+- See `docs/ssh-tts.md`. After building, run `node --test test/tts-tunnel.cjs
+  test/http-tts.cjs test/stream-responsor.cjs test/vietnamese-numbers.cjs`.
+
+### Gmail notification preference
+
+- `gmail-notification-settings.ts` stores the owner's enabled/disabled override
+  atomically in `MEMORY_DIR/gmail-notification-settings.json` (0600). Until a
+  choice is saved it follows `GMAIL_NOTIFICATIONS_ENABLED` from `.env`.
+- `startGmailNotifications` subscribes to changes and stops/restarts its polling
+  and Pub/Sub coordinator immediately, including when initially disabled. Existing
+  privacy/OAuth checks and durable cursor/pending-message behavior remain.
+- The web "Thông báo" card and `setGmailNotifications` tool share this preference.
+  GET/POST `/api/settings/gmail-notifications` use existing web authentication;
+  writes require a boolean and reject foreign browser origins. Toggling affects
+  automatic alerts; explicit mail reads/sends and already-started reading remain.
+- Test with `node --test test/gmail-notification-settings.cjs
+  test/gmail-notifications.cjs test/gmail-pubsub.cjs` and
+  `node test/gmail-notification-panel.cjs`. Tests use fake mail and temporary files.
 
 Whisplay AI Chatbot is a pocket-sized AI chatbot device built for Raspberry Pi Zero 2W / Pi 5. It features voice interaction (press button, speak, get spoken responses), an LCD display with emoji/status visualization, RGB LED indicators, and extensible AI backend support.
 
@@ -402,30 +586,58 @@ bash upgrade-env.sh
 
 ### Web Search
 
-- `web_search` uses one tool for public web, news and configured-site queries.
-  `WEB_SEARCH_PROVIDER=auto` selects Tavily or SerpAPI when configured. For
-  the official OpenAI backend it can reuse the existing OpenAI account with
-  Responses `web_search` and `WEB_SEARCH_OPENAI_MODEL=gpt-4.1-mini`. General
-  search can fall back to DuckDuckGo HTML. News uses Google News RSS when a
-  dedicated provider is unavailable and can fall back to OpenAI.
-- `WEB_SEARCH_REGION=VN` and `WEB_SEARCH_LANGUAGE=vi` are the defaults.
-  Equivalent concurrent lookups share a request. Successful results are cached
-  in memory for two minutes for web and 30 seconds for news. The tool limits
-  results with `WEB_SEARCH_MAX_RESULTS` and shares one timeout across fallbacks.
-  `WEB_TOOL_TIMEOUT_MS` defaults to 15000 and covers response bodies.
-- Set `WEB_SEARCH_PROVIDER=duckduckgo` to use the free search paths. Set
-  `WEB_SEARCH_ENABLED=false` to turn off search and page-fetch tools.
-  `WEB_SEARCH_LEGACY_ENABLED=true` keeps the old `webSearch` tool name available.
-  The `sites` mode requires the Google Custom Search credentials and keeps the
-  configured site scope. The Bing Search API retired on August 11, 2025, and
-  existing Google Custom Search JSON API customers have until January 1, 2027
-  to transition.
+- `web_search` defaults to Bing RSS when no dedicated provider is configured.
+  This Pi now explicitly uses `WEB_SEARCH_PROVIDER=openai` (owner accepts API
+  charges). Both web and news use the existing OpenAI account's Responses
+  `web_search`, with clickable sources; errors never silently fall back to
+  Google/DuckDuckGo/Bing. `sites` remains Google-specific: use `site:domain` in
+  a web query with OpenAI. Search timeout on this Pi is 60 seconds. Bing remains
+  available by explicitly choosing `WEB_SEARCH_PROVIDER=bing`: public Bing RSS, with
+  Bing News RSS for news (publisher URLs unwrapped, supplied dates retained,
+  sorted newest first). News must not silently use Google when Bing is selected. Bing mode never calls
+  paid search APIs or launches a browser. It rejects non-RSS/challenge pages.
+  Use site:domain queries in web mode to restrict sites. Google browser mode
+  remains opt-in via `WEB_SEARCH_PROVIDER=google` and `scripts/google-search.cjs`.
+  No OpenAI or DuckDuckGo fallback in Bing or Google mode.
+  OpenAI search requires an explicit `WEB_SEARCH_PROVIDER=openai` opt-in.
+- Google browser search reuses the installed Playwright/Chromium, needs no API
+  key, preserves result URLs/snippets, and reports blocked/CAPTCHA pages as
+  errors. Never automate verification or bypass Google's access controls.
+  Profiles are temporary; low system disk uses RAM because the FAT USB cannot
+  support Chromium profile symlinks. Configured Google API key+CX instead use
+  the existing Programmable Search API and its separate quota/billing.
+- `WEB_SEARCH_REGION=VN` and `WEB_SEARCH_LANGUAGE=vi` remain defaults. Search
+  coalesces concurrent duplicate queries and caches successes. The timeout
+  covers browser work and provider requests; this Pi uses 60000ms for OpenAI.
+  `sites` searches still require the configured Google API credentials.
+  Verify with `node --test test/web-search.cjs test/google-search.cjs test/bing-search.cjs` after build.
 - The model receives URLs and available excerpts or publication dates. The
   web display renders numeric source links as clickable citations. Speech
   synthesis skips the links. Verify with `node --test test/web-search.cjs`
   after building.
 
 ### Modifying UI/Display
+The main web page uses a fluid conversation workspace, a persistent composer
+and an independently scrolling utilities sidebar on desktop. Mobile stacks the
+utilities below the conversation. Keep DOM IDs used by `app.js` unchanged.
+`documents-panel.js` renders previews in the native `documentDialog` modal;
+initial document discovery must not open it, but a new `vira-document` event does.
+Never embed a full document reader in the narrow sidebar.
+
+`workspace.css` is the shared visual layer over the legacy display styles:
+neutral charcoal palette (owner prefers flat lighter black to green ambient
+glows/dotted backgrounds), fixed desktop navigation rail, centered face canvas and right
+composer, responsive chat timeline and utility cards. Keep face mode the default.
+`workspace-ui.js` owns navigation button state, the actual connection badge,
+local date and draft-only suggestions; suggestions must never auto-send. The
+welcome panel yields to the existing transient speech transcript during a turn.
+`face-avatar.js` measures its actual canvas mount for resizing/pointer tracking,
+not the full viewport: changing surrounding layout must not stretch the 3D face.
+Keep the existing composer, mic, transcript, archive and dialog IDs intact.
+Verify layout and these interactions with `TMPDIR=/dev/shm node
+test/workspace-ui.cjs` (real WebGL, fake conversation), plus the existing
+`test/face-composer.cjs`, `test/travel-map-panel.cjs` and notification panel tests.
+
 1. Python rendering: `python/chatbot-ui.py` (RenderThread class)
 2. Status icons: `python/status-bar-icon/` directory
 3. Node.js controller: `src/device/display.ts`
@@ -511,6 +723,12 @@ bash upgrade-env.sh
   Failed range readings such as 8191 are ignored. With the distance sensor
   required, autonomous motion stops on a missing valid reading. Avoidance checks
   the range before sending forward motion after a turn.
+- Both VL53L0X no-return values 8190 and 8191 are invalid, including shared
+  cache reads, TypeScript passive reads and the final motor readiness gate.
+  Sensor cache/status includes raw millimeters and error detail, so connected
+  hardware is not confused with a usable distance measurement. A fresh valid
+  target clears the error without reinitialization; recovered measurements do
+  not automatically resume a canceled motion plan.
 
 ## Web Text Input
 
@@ -811,14 +1029,20 @@ Set `CLEAN_DATA_FOLDER_ON_START=true` in `.env` to clear recordings on startup.
 - The `gmail_notification` state in `chat-flow/gmail-notification.ts` releases
   wake capture and fetches only the From header (`format=metadata`, `metadataHeaders=From`,
   `fields=payload(headers)`) and announces the sender name or address before
-  asking for consent. MIME encoded names are decoded for speech; failed header
+  offering reading and summarization. MIME encoded names are decoded for speech; failed header
   lookup falls back to the generic notice. After the chime/question and TTS
   completion, it starts local RNNoise/VAD recording without a wake phrase.
-  Voice or typed explicit consent reads the exact announced message ID. Negative replies,
-  silence (`GMAIL_REPLY_TIMEOUT_SEC`, default 10) and button interruption do not
-  fetch message bodies. Unrelated speech/text resumes normal chat.
-- The mail is read as sanitized text through TTS, with attachments skipped. It
-  never enters the LLM, tool execution, chat history or personal-memory path.
+  Typed replies can interrupt the notice. A local recording interruption or
+  silence (`GMAIL_REPLY_TIMEOUT_SEC`, default 10) leaves the exact message ID
+  available for a follow-up for two minutes. Declines and unrelated requests
+  end that context. Unrelated requests resume normal chat.
+- Explicit requests to read the email use sanitized text through TTS. OpenAI
+  interprets open follow-up questions using the notice and the previous question
+  without the email body. A request for a summary, translation or other content
+  fetches the exact message and answers in a separate model call without tools.
+  Header questions use metadata. Attachments are skipped. Email text and
+  answers do not enter chat history or personal memory; the last short Q&A
+  is available in RAM for the follow-up window.
   Capture, ASR and network callbacks are guarded by state/answer ID and abort
   signals; leaving the state cancels capture/downloads/playback. Temporary
   confirmation audio is removed and the email display is cleared on completion.
@@ -1157,6 +1381,15 @@ Set `CLEAN_DATA_FOLDER_ON_START=true` in `.env` to clear recordings on startup.
   `getRobotMotionStatus` reads accepted/running/completed/blocked/stopped/error.
   getDeviceFeatures advertises the dedicated executor; generic background task
   rules still cannot drive motors. Parameters come from intent, not fixed phrases.
+  The tool reply distinguishes plan acceptance from physical movement: a response
+  with `motion:S` does not establish that wheels started. Status must support any
+  claim of actual motion or completion.
+- The motion tool observes the same accepted plan for up to eight seconds before
+  replying, so immediate sensor blocks and short-plan completion reach the model
+  without an optional follow-up status call. Blocked/error/stopped outcomes return
+  a tool error with the actual step/reason; waiting remains explicitly unconfirmed.
+  Observation never restarts movement and stops on a stale turn or replacement
+  plan. Test with `node --test test/robot-motion-outcome.cjs` after building.
 - TypeScript validates structure, current private device turn and startup
   freshness before sending `motion_sequence` through the existing sole UART
   worker. `python/motion_sequence.py` validates the entire expanded plan: 32
@@ -1165,9 +1398,10 @@ Set `CLEAN_DATA_FOLDER_ON_START=true` in `.env` to clear recordings on startup.
   Turns default to estimated 90 degrees; degrees/meters use configured
   turn rate/speed, never claim encoder/IMU accuracy. No arbitrary Python/shell.
 - `RobotNavigation` executes cooperatively in the 80-ms loop, STOP between
-  steps and at completion, with >0.5-sec loop-gap cancellation. Physical motion
-  requires valid VL53L0X, respects front range/camera obstacles and cancels the
-  remaining plan on sensor/vision loss or motor error. Initial readiness can
+  steps and at completion, with >0.5-sec loop-gap cancellation. By default,
+  physical motion requires valid VL53L0X and respects front range/camera obstacles;
+  the direct-motion distance opt-out is documented below. Plans cancel on required
+  sensor/vision loss or motor error. Initial readiness can
   wait up to 3 sec while stationary. It does not silently reroute/retry a plan.
   Rear/swept-area coverage is not supplied by the front sensor; physical reverse
   is rejected. Contradictory simulation+enabled-motor configuration is rejected.
@@ -1175,7 +1409,313 @@ Set `CLEAN_DATA_FOLDER_ON_START=true` in `.env` to clear recordings on startup.
   idle worker. Explicit stopRobot/dashboard stop remains available. Mapping and
   other plans cannot overwrite active sequences; manual motion clears the saved
   map-node anchor. Worker close sets idle/cancels while locked before closing UART.
+- `ROBOT_MOTION_DISTANCE_STOP_ENABLED=false` disables only the front range
+  threshold stop for direct user motion sequences, per the owner's preference.
+  Mapping/navigation retain their range threshold. Camera obstacles, missing
+  valid range, STOP, timing bounds and watchdogs still apply. The default is true.
+- `ROBOT_MOTION_REQUIRE_DISTANCE_SENSOR=false` removes the VL53L0X availability,
+  valid-reading and proximity checks from direct user motion sequences entirely.
+  The owner currently uses this with `ROBOT_VL53L0X_ENABLED=false` because the
+  sensor is no longer in use. Camera checks, interruption, timing limits and final
+  STOP remain active. Autonomous mapping/navigation still use their own distance
+  requirement. Defaults require the sensor. Test absent/invalid/close readings,
+  full sequence completion and camera/interruption with fake hardware only.
 - Tests `test/robot-motion.cjs`, `test/test_motion_sequence.py` and existing robot
   avoidance tests use fake UART, sensors and clocks. Never start the actual
-  robot worker, move real wheels, or enable motors for tests. Changes require a
-  manual bot restart by the user, not a duplicate process.
+  robot worker, move real wheels, or enable motors for tests. Existing sessions
+  need one initial manual restart into the supervised launcher; never duplicate
+  the bot. Later code reloads are managed by that launcher.
+- Regression tests cover forward 3 seconds, estimated right 90 degrees, forward
+  another 3 seconds, and automatic final STOP using fake clocks/UART. Missing
+  duration on a later forward leg must be clarified before submitting the plan.
+  `ROBOT_INTENT_LIVE_MODEL=1 node --test test/robot-motion-intent.cjs` tests the
+  model's follow-up interpretation with all robot execution mocked. It must not
+  issue a concurrent stopRobot to implement the final stop. Also run
+  `test/distance-service.cjs` and `test/test_shared_distance.py` for 8190/8191
+  rejection, invalidation of old samples and recovery with valid data.
+
+## Documents, Charts and Timetables
+
+- `src/documents/` validates and persists structured content in `data/documents`
+  (or `DOCUMENTS_DIR`), preserved by startup cleanup. `createDocument` uses the
+  conversational model's actual content and produces Word DOCX plus PNG previews
+  through `python/render_document.py`. No model-generated code executes.
+- Supports paragraphs, tables, weekly schedules and bar/line/pie charts. Schedule
+  days are 1=Monday through 7=Sunday with HH:mm intervals. Overlapping times fail
+  before rendering. Data is bounded, numbers must be finite; missing user data
+  needs clarification or explicit proposed/example labeling. Tables in Word/web
+  retain all rows; the LCD image is a compact preview. Schedules do not create
+  reminders automatically. `getDocument` retrieves structured content for edits.
+- The authenticated `/documents.html` viewer renders data via DOM text nodes,
+  shows numeric chart data, downloads Word and offers Google export. The main web
+  display embeds the latest document, and the LCD uses a portrait PNG through
+  the existing image display flow. APIs are under `/api/documents`; private web
+  access is required. UUIDs/fixed artifact names and no-follow reads bound access.
+- `exportGoogleDocument` converts the generated DOCX to native Google Docs using
+  Drive multipart upload and `drive.file`. Permission is separate from Gmail:
+  `node scripts/authorize-documents.cjs` uses the existing Desktop client and
+  stores `google-documents-credentials.json` in MEMORY_DIR. Enable Google Drive
+  API first; an SSH loopback forward of port 8767 is needed from another PC.
+  No full-Drive permission or public sharing. Published documents reuse the same
+  ID; uncertain creates only reconcile by the stable app property and never
+  automatically retry the POST. Cloud failure preserves the local Word/preview.
+- `DOCUMENTS_ENABLED=false` disables these tools/APIs;
+  `GOOGLE_DOCUMENTS_ENABLED=false` disables cloud export only. Dependencies are
+  in `python/requirements-documents.txt` and the main Python requirements.
+  Build and verify with `node --test test/documents.cjs test/document-tools.cjs
+  test/google-documents.cjs test/document-routes.cjs` (cloud is mocked; no real
+  upload or hardware commands). Local examples use explicitly labeled data.
+
+## Generated Features and Automatic Reload
+
+- `src/features/` implements reusable generated JavaScript in QuickJS WASM,
+  inside disposable Node workers. Never replace this with Node eval/vm or expose
+  require/process/environment/network/fs/child_process to generated code.
+- `developGeneratedFeature` uses a separate no-tools OpenAI request, validates
+  a permission manifest and runs 2–8 mock-only tests. One repair attempt is
+  permitted. Only passing revisions are saved under `data/features`, which
+  startup cleanup must preserve. Do not execute real hardware during development
+  tests. New functions compose APIs and JavaScript; no fixed utterance mapping.
+- `runGeneratedFeature` starts a bounded job with explicit capability grants;
+  inspect status before claiming completion. No generated motor/admin/remote-shell
+  access. All host calls recheck job state and use the existing trusted executors.
+  Workspace writes are private, size bounded, with path/link checks. Artifacts
+  are authenticated downloads with CSP sandbox and nosniff, never served as HTML.
+- Generated result data gets a no-tools summary and is excluded from saved
+  conversation/memory. It must not trigger other tools. Long jobs use local
+  sleeps/sampling and notifications, not repeated LLM requests. Jobs do not resume
+  automatically on bot restart. Stop APIs cancel workers and future effects.
+- `requestLocalSystemCommand` stages an exact immutable command, hash and admin
+  flag through the same separate direct-human confirmation broker. All general
+  host commands require confirmation, regardless of privilege. There is no model
+  approve/execute tool. Execution uses existing sudo permission if requested,
+  clean environment, GNU timeout, one-shot expiry/currentness checks and an audit
+  hash; never pass secrets or automatically retry configuration changes.
+- `run_chatbot.sh` and `npm start` use `scripts/chatbot-supervisor.cjs`. It checks
+  port ownership and takes a singleton lock before opening the bot. It builds
+  changes into a candidate directory without deleting the running dist, validates
+  TypeScript output/JavaScript scripts/Python syntax, waits for idle chat/jobs/navigation, stops the
+  old process and then promotes/restarts. Failed validation keeps the old bot;
+  immediate startup failure can restore the prior TypeScript build only.
+  Source Python/web or OS changes are not promised full automatic rollback.
+- `CHATBOT_AUTO_RELOAD=true` and `GENERATED_FEATURES_ENABLED=true` default on.
+  `.env` changes and generated data/artifacts are excluded from reload watching.
+  Installed revision changes use a dedicated reload marker. Ctrl+C shuts down
+  rather than starting a restart loop. Existing manually launched bots require
+  one initial manual restart into the new launcher; never create a duplicate.
+- Read `docs/generated-features.md`. Build then run
+  `test/generated-features.cjs`, `test/chatbot-supervisor.cjs`, system-confirmation
+  and conversation/privacy regressions. Use mock processes for reload and no real
+  hardware or administrative commands. A model-only synthesis check may use an
+  isolated temporary store and pure computation, never actual device effects.
+
+## Zalo Web PC Controller
+
+- `remote/zalo-agent/` is a standalone Node 20+ Playwright program installed on
+  the Windows PC by `scripts/setup-zalo-pc.cjs`. It binds the configured Tailscale
+  IPv4 on port 8766, authenticates bearer requests, and runs a dedicated persistent
+  Chromium profile. `Start-Zalo.cmd` runs on the interactive desktop for QR login.
+- `src/config/zalo-tools.ts` registers contact search, send and job status when
+  `ZALO_ENABLED=true`. `withZaloTurn` in the answer flow rejects stale callbacks
+  and shares one request ID across duplicate calls within a turn. Pi network
+  uncertainty never retries a POST. The PC serializes browser jobs, persists IDs
+  before accepting, marks uncertainty before Enter, and never replays sends.
+- Search/open accepts a partial person/group name. `openByQuery` compares visible
+  conversation names ignoring case/accents and opens only one matching result.
+  Multiple results or a list over the 30-row cap return `needs_selection` without
+  clicking. Message/file search hits are not conversation candidates. The Pi keeps
+  the candidate names for five minutes as transient selection context and blocks
+  opening/reading/sending from that ambiguous result in the same turn. A later
+  owner choice can be an ordinal or name, resolved by the model. A uniquely chosen
+  full name uses `exact:true` for opening, so a name that prefixes another result
+  can still be selected. Duplicate identical names remain ambiguous.
+- Typing/sending/reading still requires the resolved exact displayed name and
+  verifies the conversation header before typing and again before sending.
+  It clicks the editor and waits
+  for Zalo to enable contenteditable before filling. A locked editor blocks sends
+  with a specific error. An explicit `send` clears/replaces existing editor text
+  with the requested message after recipient verification, per the owner's
+  preference. Prepare-only diagnostics still preserve unrelated drafts.
+  `editable-text.cjs` reads Chromium contenteditable text structurally: empty
+  block caret `<br>` elements are not extra paragraph characters. Draft and
+  outgoing verification share this reader, normalize CRLF/NBSP encodings only,
+  and preserve interior spaces and blank-line counts. Filling waits for two
+  matching reads before the separate pre-send verification. Outgoing success
+  requires a new matching own bubble and an empty editor; uncertain sends never
+  replay. The exact 542-character Madara failure is in `test/zalo-editor.cjs`
+  alongside multiline, Unicode, mutation, existing-draft and idempotency checks.
+  Always include the helper in the PC install bundle.
+  `sent` confirms a newly observed outgoing bubble, not delivery/read receipts.
+  Selectors are configurable because Zalo Web markup can change. Details and
+  setup are in `docs/zalo-web.md`.
+- Authenticated `POST /api/zalo/check-draft` compares the current draft with
+  supplied recipient/text without changing it. It returns match/length/structure
+  diagnostics, never the raw draft body. A queued `prepare` action fills and
+  verifies a draft without Enter and is not registered as an LLM sending tool.
+  It refuses an existing nonempty draft. This supports actual-PC validation
+  without a real message. Chromium profile persistence does not guarantee that
+  Zalo retains an unsent draft across restarts; do not claim otherwise.
+  Prepare-only calls can reuse an unchanged draft owned by this browser instance.
+  Explicit send jobs instead pass `replaceExisting:true`, clear existing text,
+  fill the exact requested text and reverify. An earlier `failed` job (before
+  Enter) can be tried once on a new direct owner request. Same-turn duplicates
+  and uncertain outcomes never create another send POST.
+- A request that explicitly selects Zalo bypasses automatic Gmail draft handling,
+  including an older draft in RAM. Mixed Gmail/Zalo requests go through the main
+  conversational planner. Pure Zalo turns exclude Gmail tools through tool
+  follow-ups. They disable shorthand confirmation of an unrelated Gmail draft.
+- Conversation content is cataloged by ID, original question and a preview for
+  the model to resolve semantic references across turns. The catalog retains up
+  to 12 answers/64000 characters for 30 minutes in RAM and clears on conversation
+  reset. Zalo operation outcomes are excluded structurally, without topic or
+  error-phrase matching. Private reads/summaries never enter this catalog.
+- `OPENAI_API_MODE=auto` selects Responses for GPT-5.6 tool-enabled turns so
+  `OPENAI_TOOL_REASONING_EFFORT=low` can plan across calls. Legacy Chat
+  Completions rejects reasoning with these tools. `response-turn.ts` translates
+  existing messages, images and function outputs, keeps streaming text incremental
+  and returns calls only from completed responses. Encrypted reasoning is replayed
+  from a bounded in-memory cache keyed by call IDs; it is excluded from chat
+  transcripts. Requests use `store:false`. Other model routes stay as before;
+  `OPENAI_API_MODE=chat` explicitly selects the legacy endpoint.
+- `prepareZaloMessage` stages content without contacting the PC. It and
+  `sendZaloMessage` take exactly one of `source_id`, `draft_id`, or `message`.
+  The main model selects the intended source/topic or the staged draft using
+  conversation history; the obsolete `use_previous_answer` shortcut is rejected.
+  Retargeting a draft preserves its exact text across failed contact searches.
+  The active draft is supplied as transient context on each tool follow-up, and
+  pending Zalo work or a recent lookup defers generic Gmail drafting to the
+  conversational planner. Recent operations retain only ID/action/recipient/
+  status, never replacing the source content, including search-only failures.
+  Per-recipient send IDs stay with the draft across turns, so uncertain sends
+  only query the existing job. Drafts expire after 30 minutes and never execute
+  automatically. Missing/expired sources, stale turns, mixed content choices and
+  content over the 2000-character message limit fail before dispatch. Exact
+  `My Document` / `My Documents` aliases map to the canonical self-chat name;
+  other names retain exact matching.
+- Verify with `test/zalo-context.cjs`, `test/zalo-tools.cjs`, `test/gmail-send.cjs`
+  and `test/gmail-intent.cjs`. Optional `ZALO_CONTEXT_LIVE_MODEL=1 node
+  test/zalo-context.cjs` exercises the configured model against a missing contact,
+  recipient changes, uncertain sends and an intervening topic. All Zalo effects
+  remain mocked and mail has no delivery implementation in this harness. Add
+  `ZALO_CONTEXT_STREAM=1` for a streaming semantic evaluation. Check translation,
+  reasoning replay and interrupted-stream safety with `test/openai-response-turn.cjs`.
+- Tests must intercept all browser traffic and use fake contacts. Never send a
+  real Zalo message for testing unless the owner names the test recipient and
+  authorizes its content. Build and run `node --test test/zalo-agent.cjs
+  test/zalo-tools.cjs`, with local Chromium and the standalone dependencies.
+
+- Zalo tools now also include bounded conversation/history reads, loaded unread
+  previews, phone lookup, profile state, friend requests and blocking. Read tools
+  are registered for the OpenAI backend. Its private result branch intercepts
+  `readZaloConversation`, `listUnreadZalo` and `getZaloJob`, analyzes message data
+  in a separate no-tools completion, skips co-emitted actions, and omits the read
+  and summary from subsequent context/history. ChatFlow skips personal memory
+  writes for those turns. PC read bodies stay in RAM for up to five minutes and
+  are stripped from durable job files, including after restart.
+- Friend/block actions require an explicit owner request and a unique matching
+  profile, with optional verified phone. They persist uncertainty before the
+  first potentially mutating click and never replay it. Existing request/friend/
+  blocked markers avoid duplicate changes. UI selectors are configurable and
+  missing/ambiguous UI fails closed. Owned dialogs are dismissed with Escape
+  before subsequent operations. New checks are `test/zalo-features.cjs` and
+  `test/zalo-privacy.cjs`. Tests must use fake contacts and intercepted pages.
+
+## Direct public website reader
+
+- `src/config/website-reader-tools.ts` registers `read_website` and
+  `read_web_document` through web-search.ts. The LLM prompt directs named-site
+  notice/calendar requests to these tools; search snippets cannot prove absence.
+- `python/web_reader.py` follows bounded same-host HTML links and public file
+  attachments/embedded images, extracts PDF/Office text and runs local Vietnamese
+  OCR. Tall merged calendar cells include aligned header context; always check
+  year/cohort/column alignment, and preserve partial/OCR warnings to the user.
+- Network guards reject private/local targets on each redirect; no .netrc or
+  browser credentials. Budgets cap URLs/time/download bytes/Office expansion.
+  Scan PDFs cover only first two pages; text PDFs first 30 pages. No-match and
+  incomplete scans must never become a claim that a notice does not exist.
+- OCR binaries/data and temporary extraction live on USB `whisplay-web/`.
+  This task also moved TTS scratch `data/tts` to USB `whisplay-runtime/tts` with
+  its old path retained as a symlink; never migrate MEMORY_DIR/OAuth blindly.
+- See docs/website-reader.md and test/test_web_reader.py. Tests use fixtures and
+  fake HTTP/OCR, with separate real VKU evidence saved under USB whisplay-web/.
+
+## In-conversation web chat history
+
+- `chat-history.js` renders user/assistant turns directly in the conversation
+  workspace, using private GET `/api/memory/chat`. USB archive is the source;
+  no transcript is copied into localStorage or IndexedDB. Existing LCD/status
+  rendering stays separate and does not overwrite chat bubbles on idle.
+- The archive `chat` action returns the latest 20 turns in chronological order,
+  with a stable (at,id) older cursor, text prefixes and full-length metadata.
+  Long messages page through `/api/memory/turns/:id`; prefix limits are a UI
+  transfer bound, never archive retention. All memory responses use no-store.
+- Successful archive mutations emit metadata-only `chat_changed` WS events
+  through the authenticated WebDisplayServer and private-web guard. Save events
+  refresh live text; edits/deletes invalidate loaded windows, and opted-out
+  private tool turns get only a transient live display. Unsubscribe on close.
+- Stream chunks update one existing bubble; older-message scroll position and
+  unchanged DOM nodes are preserved. Reconnect/reload fetches USB history again.
+  Mobile keeps the composer visible; older conversations use the selector and
+  the existing memory panel for full search. Missing USB is reported visibly.
+- Verify after build with Python archive tests, `node --test
+  test/memory-archive.cjs test/web-text-input.cjs`, and Chromium
+  `TMPDIR=/dev/shm node test/chat-history-panel.cjs`. Browser fixtures contain
+  no personal conversations; cover paging, streaming, source-link safety,
+  reload, scroll preservation, private purge and desktop/mobile layouts.
+- VIRA's web eyes (`#viraEyes`) live in `.conversation-identity`, outside the
+  legacy `.header-visual-row` that chat history hides. `updateViraEyes` maps
+  device status to idle/thinking/listening/answering/sleep/error; updates must
+  never hide the face when history exists. Reduced-motion disables animation.
+  `test/chat-history-panel.cjs` verifies visibility and state changes on both
+  desktop/mobile without overwriting conversation messages.
+
+## Immersive 3D face mode
+
+- Main web display defaults to `body.face-mode`: fullscreen `#faceStage`, with
+  chat/utilities hidden until `#displayModeToggle` is pressed. Toggle restores
+  the existing complete chat workspace; no conversations are cleared. Escape
+  returns to the face unless a dialog/popover is open. No transcript in storage.
+- `face-avatar.js` renders a procedural Three.js robot with separate shell,
+  visor, eyes, brows and mouth. It reads metadata-only `vira-face-state` events
+  from app.js, plus the latest cached status for module-load/reconnect races.
+  Thinking/listening/answering/music/sleep/error and reply emoji affect the pose.
+  Mouth motion is a status animation, not phoneme-level lip synchronization.
+- Three.js r170 is vendored locally under web/vendor with MIT license and npm
+  SHA512 provenance. No runtime CDN or model download. Cap at 30 FPS/render
+  resolution, pause hidden tabs/chat mode and honor reduced motion. Portrait
+  camera must fit the whole head; WebGL failures keep a CSS face and controls.
+- Face hold-to-talk uses the existing press/release path through
+  `vira-face-button`, including pointer cancel, key release and window blur.
+  Test real WebGL, mode switching, voice button and history with
+  `TMPDIR=/dev/shm node test/chat-history-panel.cjs` (SwiftShader in CI).
+
+## Speech-driven face and temporary transcript
+
+- `device/speech-visual.ts` emits ephemeral turn text and 20ms RMS audio energy
+  envelopes to authenticated/private web clients via `speech_visual` messages.
+  `audio.ts` wraps actual TTS playback start/end, with cancellation generations;
+  envelope preparation cannot revive stopped audio. WAV PCM/float is local;
+  other encoded TTS uses bounded SoX decoding. No raw audio upload is added.
+- Browser speaker playback uses an AnalyserNode on the actual source, so pauses,
+  autoplay blocking, cancellation and onended drive silence. Pi speaker mode
+  uses the same TTS buffer's energy timeline. This is audio-energy lip sync,
+  not phoneme/viseme alignment. Mouth motion no longer uses synthetic sine waves.
+- `states.ts` begins the question/answer overlay after ASR/text input and clears
+  it after the complete multi-chunk reply finishes, or when interrupted. It is
+  not persisted to browser storage; private opted-out tool content remains live
+  only. Websocket reconnect snapshots include only the active turn/playback;
+  stale turn completion must never clear a newer question.
+- `face-avatar.js` adds softened, asynchronous gaze shifts and voice-linked head
+  motion. Upper-right transcript pins the question with a scrollable answer;
+  it clears after reply completion, cancellation or disconnect.
+- Test `node --test test/speech-visual.cjs test/stream-responsor.cjs` plus
+  `TMPDIR=/dev/shm node test/chat-history-panel.cjs`. Synthetic silence/tone
+  verifies mouth energy and browser tests check overlay timing and clearing.
+- Face mode includes `#faceComposer` on the right (above the mode switch on
+  mobile). `face-composer.js` uses app.js `submitChatText`, so typing has the same
+  interruption and validation path as the full chat. Drafts stay synchronized
+  in memory across both composers; disconnected sends preserve drafts, disable
+  only Send, and no browser storage is used. Enter sends, Shift+Enter/IME do not.
+  The existing faceTalk hold-to-speak button sits inside this compact composer.
+  Verify the compact composer independently with
+  `TMPDIR=/dev/shm node test/face-composer.cjs` (no WebGL required).

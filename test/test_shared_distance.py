@@ -41,11 +41,25 @@ class SharedDistanceTests(unittest.TestCase):
 
     def test_invalid_and_stale_samples_are_not_objects_or_clearance(self):
         owner = self.sensor(); owner.read_mm(); peer = self.sensor()
-        for value in [0, -1, 8191, 9000]:
+        for value in [0, -1, 8190, 8191, 9000]:
             self.driver.range = value
             self.assertIsNone(owner.read_mm()); self.assertIsNone(peer.read_mm())
         (self.root / "sample.json").write_text(json.dumps({"mm": 123, "at": time.time() - 10}))
         self.assertIsNone(peer.read_mm())
+
+    def test_no_return_error_is_published_and_valid_target_recovers_without_reinitializing(self):
+        owner = self.sensor()
+        self.driver.range = 8190
+        self.assertIsNone(owner.read_mm())
+        self.assertIn('8190', owner.error)
+        sample = json.loads((self.root / 'sample.json').read_text())
+        self.assertIsNone(sample['mm']); self.assertEqual(sample['raw_mm'], 8190)
+        peer = self.sensor()
+        self.assertIsNone(peer.read_mm()); self.assertIn('8190', peer.error)
+        self.driver.range = 393
+        self.assertEqual(owner.read_mm(), 393); self.assertEqual(peer.read_mm(), 393)
+        self.assertEqual(owner.error, ''); self.assertEqual(peer.error, '')
+        self.assertEqual(self.factory.call_count, 1)
 
     def test_driver_errors_and_missing_sensor_return_unknown_and_use_finite_io_timeout(self):
         self.factory.side_effect = OSError("sensor not present")

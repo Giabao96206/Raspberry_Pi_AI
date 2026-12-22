@@ -135,12 +135,35 @@ test('audio observation drops cookie details and stale configured Bluetooth defa
 });
 test('discovery and proposal do not execute; no approval tool is exported to the model',async()=>{
   await reset();const registered=[];tools.addSystemTools(registered);
-  assert.deepEqual(registered.map(tool=>tool.function.name),['getSystemCapabilities','runSystemCheck','requestSystemAction']);
+  assert.deepEqual(registered.map(tool=>tool.function.name),['getSystemCapabilities','runSystemCheck','requestSystemAction','requestLocalSystemCommand']);
   assert(!registered.some(tool=>/confirm|execute|approve/i.test(tool.function.name)));
   const info=JSON.parse((await registered[0].func({})).replace(/^\[success\] /,''));
   assert(info.checks.audio);assert(info.actions.includes('reboot'));
   const result=await tools.withSystemTurn(()=>current,()=>{},()=>registered[2].func({action:'reboot',confirmed:true}));
   assert.match(result,/awaiting_local_confirmation/);assert.equal(calls.length,0);
+});
+test('general local commands only stage an immutable one-use proposal; model approval flags cannot execute',async()=>{
+ await reset();let staged;
+ const registered=[];tools.addSystemTools(registered);
+ const commandTool=registered.find(tool=>tool.function.name==='requestLocalSystemCommand');
+ const input={command:'printf confirmed-command',administrator:true,approved:true};
+ const result=await tools.withSystemTurn(()=>current,request=>staged=request,()=>commandTool.func(input));
+ assert.match(result,/awaiting_local_confirmation/);assert.equal(calls.length,0);
+ assert(Object.isFrozen(staged));assert(Object.isFrozen(staged.localPlan));
+ input.command='different command';assert.equal(staged.localPlan.command,'printf confirmed-command');
+ await tools.executeConfirmedSystemAction(staged);
+ assert.equal(calls.length,1);assert.equal(calls[0].file,'/usr/bin/sudo');
+ assert.deepEqual(calls[0].args,['-n','--','/usr/bin/timeout','--signal=TERM','--kill-after=2s','20s','/usr/bin/bash','-c','printf confirmed-command']);
+ assert.equal(calls[0].options.env.OPENAI_API_KEY,undefined);
+ await tools.executeConfirmedSystemAction(staged);assert.equal(calls.length,1);
+});
+test('local command proposals reject secrets, stale turns and cancellation before execution',async()=>{
+ await reset();assert.throws(()=>tools.prepareLocalSystemCommand({command:'whoami'}),/conversation/);
+ assert.throws(()=>tools.withSystemTurn(()=>current,()=>{},()=>tools.prepareLocalSystemCommand({command:'password=secret-value'})));
+ const request=tools.withSystemTurn(()=>current,()=>{},()=>tools.prepareLocalSystemCommand({command:'printf no-run'}));
+ tools.cancelSystemAction(request);await tools.executeConfirmedSystemAction(request);assert.equal(calls.length,0);
+ const stale=tools.withSystemTurn(()=>current,()=>{},()=>tools.prepareLocalSystemCommand({command:'printf stale'}));
+ current=false;await tools.executeConfirmedSystemAction(stale);assert.equal(calls.length,0);
 });
 test('actions require a current scoped turn, private UI and explicit supported permission',async()=>{
   await reset();assert.throws(()=>tools.stageSystemAction({action:'reboot'}),/conversation/);

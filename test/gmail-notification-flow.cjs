@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const Module=require('node:module');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-let senderLabel,senderRead,metadataReads=[],capture,asr,read,button,privateWeb=true,captureCalls=[],bodyReads=[],events=[],chime,playback;
+let senderLabel,senderRead,metadataReads=[],capture,asr,read,button,privateWeb=true,captureCalls=[],bodyReads=[],events=[],chime,playback,resolveIntent,questions;
 const load=Module._load;
 Module._load=function(id,parent,main){
  if(parent?.filename.endsWith('/chat-flow/gmail-notification.js')){
@@ -12,15 +12,22 @@ Module._load=function(id,parent,main){
   if(id==='../../device/vietnamese-wakeword')return {waitForWakeMicrophone:async()=>{}};
   if(id==='../../cloud-api/gmail-read')return {readGmailSender:(id,signal)=>{metadataReads.push({id,signal});return senderRead?senderRead.promise:Promise.resolve(senderLabel);},readGmailMessage:(id,body,signal)=>{bodyReads.push({id,body,signal});read=deferred();return read.promise;}};
   if(id==='../../cloud-api/gmail-notifications')return {gmailConsent:text=> /^(?:có|đọc đi)$/i.test(text)?'accept':/^không$/i.test(text)?'decline':'other'};
+  if(id==='../../cloud-api/gmail-notification-answer')return {
+   interpretGmailNoticeReply:(...args)=>resolveIntent(...args),
+   answerGmailNoticeQuestion:async(request,mail,includeBody,previous)=>{
+    questions.push({request,mail,includeBody,previous});return 'Câu trả lời dựa trên thư vừa báo.';
+   },
+  };
   if(id==='../../device/web-auth')return {webDisplayIsPrivate:()=>privateWeb};
   if(id==='./text-input')return {submitTextInput:(ctx,text)=>{ctx.asrText=text;ctx.transitionTo('answer');}};
  }
  return load.call(this,id,parent,main);
 };
-const {runGmailNotification}=require('../dist/core/chat-flow/gmail-notification');
+const {runGmailNotification,resumeGmailNotification}=require('../dist/core/chat-flow/gmail-notification');
 Module._load=load;
 function context(){
  senderLabel='Facebook';senderRead=undefined;metadataReads=[];capture=undefined;read=undefined;captureCalls=[];bodyReads=[];events=[];asr=deferred();chime=deferred();playback=deferred();privateWeb=true;
+ questions=[];resolveIntent=async()=> 'unrelated';
  return {currentFlowName:'gmail_notification',answerId:5,pendingGmailMessageId:'announced-id',recordingsDir:'/tmp',answerDisplayText:'',
   streamResponser:{stop:()=>events.push(['stop']),getPlayEndPromise:()=>playback.promise},
   endWakeSession(){this.wakeSessionActive=false;},resetToolCallDisplay:()=>{},
@@ -35,7 +42,7 @@ async function waiting(ctx){runGmailNotification(ctx);await tick();assert.equal(
 test('announces, waits for playback, listens, and reads the exact notified ID only after yes',async()=>{
  const ctx=context();await waiting(ctx);assert.equal(bodyReads.length,0);
  assert.equal(metadataReads[0].id,'announced-id');
- assert(events.some(x=>x[0]==='say'&&x[1]==='Bạn có thư mới từ Facebook. Bạn có muốn mình đọc không?'));
+ assert(events.some(x=>x[0]==='say'&&x[1]==='Bạn có thư mới từ Facebook. Bạn muốn mình đọc hay tóm tắt?'));
  capture.resolve('file');asr.resolve('Có');await tick();assert.equal(bodyReads.length,1);
  assert.equal(bodyReads[0].id,'announced-id');assert.equal(bodyReads[0].body,true);
  read.resolve({from:'teacher@example.com',subject:'Lịch học',text:'MAIL-BODY-MARKER'});await tick();
@@ -77,7 +84,7 @@ test('raw sender address and missing From produce clear notices without reading 
  for(const label of ['someone@gmail.com','OpenAI','']){
   const ctx=context();senderLabel=label;await waiting(ctx);
   const notice=events.find(x=>x[0]==='say')[1];
-  assert.equal(notice,label?`Bạn có thư mới từ ${label}. Bạn có muốn mình đọc không?`:'Bạn có email mới. Bạn có muốn mình đọc không?');
+  assert.equal(notice,label?`Bạn có thư mới từ ${label}. Bạn muốn mình đọc hay tóm tắt?`:'Bạn có email mới. Bạn muốn mình đọc hay tóm tắt?');
   assert.equal(bodyReads.length,0);ctx.transitionTo('sleep');await tick();
  }
 });
@@ -89,6 +96,50 @@ test('a late From header cannot announce over a newer conversation',async()=>{
 test('sender metadata failure falls back to the generic consent prompt',async()=>{
  const ctx=context();senderRead=deferred();runGmailNotification(ctx);await tick();senderRead.reject(new Error('metadata timeout'));
  chime.resolve();playback.resolve();await tick();
- assert(events.some(x=>x[0]==='say'&&x[1]==='Bạn có email mới. Bạn có muốn mình đọc không?'));
+ assert(events.some(x=>x[0]==='say'&&x[1]==='Bạn có email mới. Bạn muốn mình đọc hay tóm tắt?'));
  assert.equal(captureCalls.length,1);assert.equal(bodyReads.length,0);ctx.transitionTo('sleep');await tick();
+});
+
+test('typed summary during the announcement answers about the exact email without reading it aloud',async()=>{
+ const ctx=context();resolveIntent=async(request,sender)=>{
+  assert.equal(request,'tóm tắt đi');assert.equal(sender,'Facebook');return 'answer';
+ };
+ runGmailNotification(ctx);await tick();chime.resolve();await tick();
+ assert.equal(captureCalls.length,0);
+ assert.equal(ctx.handleGmailNotificationReply('tóm tắt đi'),true);await tick();
+ assert.equal(bodyReads[0].id,'announced-id');assert.equal(bodyReads[0].body,true);
+ read.resolve({from:'sender',subject:'subject',text:'PRIVATE-BODY'});playback.resolve();await tick();
+ assert.equal(questions[0].mail.text,'PRIVATE-BODY');
+ assert(events.some(x=>x[0]==='say'&&x[1]==='Câu trả lời dựa trên thư vừa báo.'));
+ assert(!events.some(x=>x[0]==='say'&&x[1].includes('PRIVATE-BODY')));
+ assert.equal(captureCalls.length,0);assert.equal(ctx.currentFlowName,'sleep');assert.equal(ctx.asrText,undefined);
+});
+
+test('a button interrupt and a later open question preserve the notice and recent mail context',async()=>{
+ const ctx=context();await waiting(ctx);button();await tick();
+ ctx.asrText='Vậy hạn cuối là bao giờ?';
+ resolveIntent=async()=> 'answer';
+ assert.equal(resumeGmailNotification(ctx),true);runGmailNotification(ctx);await tick();
+ assert.equal(bodyReads[0].id,'announced-id');
+ read.resolve({text:'Hạn cuối là thứ Sáu.'});await tick();
+ assert.equal(ctx.currentFlowName,'sleep');
+ ctx.asrText='Còn ai gửi vậy?';
+ resolveIntent=async(request,_,previousRequest)=>{
+  assert.equal(previousRequest,'Vậy hạn cuối là bao giờ?');return 'headers';
+ };
+ assert.equal(resumeGmailNotification(ctx),true);runGmailNotification(ctx);await tick();
+ assert.equal(bodyReads[1].id,'announced-id');assert.equal(bodyReads[1].body,false);
+ read.resolve({from:'sender',text:'snippet'});await tick();
+ assert.equal(questions[1].includeBody,false);
+ assert.equal(questions[1].previous.request,'Vậy hạn cuối là bao giờ?');
+ assert.equal(ctx.currentFlowName,'sleep');
+});
+
+test('a stale intent result after interruption cannot open the old mail',async()=>{
+ const ctx=context();await waiting(ctx);const intent=deferred();resolveIntent=()=>intent.promise;
+ ctx.handleGmailNotificationReply('Tóm tắt giúp tôi');await tick();
+ ctx.transitionTo('listening');intent.resolve('answer');await tick();
+ assert.equal(bodyReads.length,0);
+ ctx.gmailNotificationContext.expiresAt=Date.now()-1;
+ assert.equal(resumeGmailNotification(ctx),false);
 });

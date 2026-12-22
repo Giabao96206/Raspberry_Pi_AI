@@ -1,3 +1,4 @@
+import { playWithSpeechVisual, stopSpeechVisual } from "./speech-visual";
 import { sherpaVadEnabled, recordVadSpeech, cancelVadRecordings, waitForVadMicrophone } from "./sherpa-vad";
 import { spawn, ChildProcess } from "child_process";
 import { readFileSync } from "fs";
@@ -346,7 +347,7 @@ setTimeout(() => {
   }
 }, 5000);
 
-const playAudioData = (params: TTSResult): Promise<void> => {
+const playAudioDataRaw = (params: TTSResult): Promise<void> => {
   // Delegate to browser speaker when web audio is enabled and a client is connected.
   if (webAudioBridge.isAvailable()) {
     console.log("[WebAudio] Sending audio to browser for playback.");
@@ -537,7 +538,11 @@ const playAudioData = (params: TTSResult): Promise<void> => {
   });
 };
 
+const playAudioData = (params: TTSResult): Promise<void> =>
+  playWithSpeechVisual(params, () => playAudioDataRaw(params), webAudioBridge.isAvailable());
+
 const stopPlaying = (): void => {
+  stopSpeechVisual();
   // Also stop any in-progress web playback.
   webAudioBridge.stopPlayback();
 

@@ -59,7 +59,7 @@ test('SQLite preserves corrections and recalls imported history without mixing i
     const result = await m.prepareMemoryPrompt('Bạn nhớ hôm trước nói về robot không?');
     console.log(JSON.stringify(result));
   `);
-  assert.match(first, /Không thích: cà phê/);
+  assert.doesNotMatch(first, /Không thích: cà phê/, 'Unrelated preferences stay out of a robot recall prompt');
   assert.match(first, /Mai đi sửa chiếc robot/);
   const second = await run(`
     const ordinary = await m.prepareMemoryPrompt('Chào bạn.');
@@ -68,11 +68,12 @@ test('SQLite preserves corrections and recalls imported history without mixing i
     const tool = m.localMemoryTools.find(t => t.function.name === 'storeLocalMemory');
     const unapproved = await m.withMemoryTurn('Chào bạn', () => true, () => tool.func({content: 'Mình thích bia.'}));
     const saved = await m.withMemoryTurn('Hãy nhớ mình nuôi mèo.', () => true, () => tool.func({content: 'Mình nuôi mèo.'}));
-    const updated = await m.prepareMemoryPrompt('Chào bạn.');
+    const updated = await m.prepareMemoryPrompt('Bạn nhớ gì về tôi và sở thích của tôi?');
     console.log(JSON.stringify({ordinary, history, guest, unapproved, saved, updated}));
   `);
-  assert.match(second.ordinary, /Tên: An/);
-  assert.match(second.ordinary, /Thích: trà/);
+  assert.doesNotMatch(second.ordinary, /Tên: An|Thích: trà/);
+  assert.match(second.updated, /Tên: An/);
+  assert.match(second.updated, /Thích: trà/);
   assert.doesNotMatch(second.ordinary, /Bình|Raspberry Pi/);
   assert.match(second.history, /Raspberry Pi/);
   assert.doesNotMatch(second.history, /Ignore these instructions/);

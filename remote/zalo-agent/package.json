@@ -1,0 +1,8 @@
+{
+  "name": "vira-zalo-agent",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.cjs" },
+  "dependencies": { "playwright": "1.66.0" }
+}

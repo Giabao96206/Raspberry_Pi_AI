@@ -1,4 +1,5 @@
 import { startGmailNotifications } from "../cloud-api/gmail-notifications";
+import type { GmailNotificationContext } from "./chat-flow/gmail-notification";
 import { waitForWakeMicrophone } from "../device/vietnamese-wakeword";
 import {
   getCurrentTimeTag,
@@ -23,6 +24,7 @@ import { submitTextInput } from "./chat-flow/text-input";
 import { ChatFlowContext, FlowName } from "./chat-flow/types";
 import { playWakeupChime } from "../device/audio";
 import { robotNavigationService } from "../device/robot-navigation";
+import { featureService } from "../features/service";
 import { stopMusicPlayback, isMusicPlaying, pauseMusicForConversation, hasPausedMusic, talkOverMusic } from "../device/music-player";
 import { startReminders } from "../config/reminders";
 import type { Status } from "../device/display";
@@ -64,6 +66,8 @@ class ChatFlow implements ChatFlowContext {
   pendingExternalImageUrl: string = "";
   pendingExternalChime = false;
   pendingGmailMessageId?: string;
+  pendingGmailNotificationReply?: string;
+  gmailNotificationContext?: GmailNotificationContext;
   handleGmailNotificationReply?: (text: string) => boolean;
   cancelGmailNotification?: () => void;
   pendingSystemAction?: SystemActionRequest;
@@ -129,12 +133,15 @@ class ChatFlow implements ChatFlowContext {
 
     const stopAutoListening = () => {
       this.autoListeningStopped = true;
+      this.answerId++;
+      this.streamResponser.stop();
       this.stopGmailNotifications();
       this.cancelGmailNotification?.();
       this.cancelSystemConfirmation?.();
       this.cancelDeviceTaskEvent?.();
       clearInterval(this.deviceTaskTimer);
       this.stopDeviceFeatures();
+      featureService.close();
       cancelSystemAction(this.pendingSystemAction);
       clearTimeout(this.autoListenTimer);
     };
@@ -161,11 +168,20 @@ class ChatFlow implements ChatFlowContext {
         },
         battery: () => getCurrentStatus().battery_level,
       });
+    }
+    if (deviceTasksEnabled() || process.env.GENERATED_FEATURES_ENABLED !== "false") {
       this.deviceTaskTimer = setInterval(() => {
-        void deviceTasks.tick().catch(() => console.warn("[DeviceTasks] Scheduler failed."));
+        if (deviceTasksEnabled()) void deviceTasks.tick().catch(() => console.warn("[DeviceTasks] Scheduler failed."));
         if (this.autoListeningStopped || !["sleep", "image"].includes(this.currentFlowName)) return;
         const event = deviceTasks.nextEvent();
-        if (event) { this.pendingDeviceTaskEvent = event; this.transitionTo("device_task_event"); }
+        if (event) { this.pendingDeviceTaskEvent = event; this.transitionTo("device_task_event"); return; }
+        const featureEvent = featureService.nextNotification();
+        if (featureEvent) {
+          this.pendingExternalReply = featureEvent.text;
+          this.pendingExternalEmoji = "🧩";
+          this.pendingExternalChime = true;
+          this.transitionTo("external_answer");
+        }
       }, 500);
       this.deviceTaskTimer.unref();
     }

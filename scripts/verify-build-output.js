@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const distDir = path.resolve(__dirname, "..", "dist");
+const distDir = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, "..", "dist");
 const entryPoint = path.join(distDir, "index.js");
 
 if (!fs.existsSync(entryPoint) || fs.statSync(entryPoint).size === 0) {

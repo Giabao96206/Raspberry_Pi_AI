@@ -15,17 +15,18 @@ function ensureDirExists(dirPath: string): void {
 
 export const dataDir = path.join(__dirname, "../..", "data");
 export const memoryDir = path.resolve(process.env.MEMORY_DIR || path.join(dataDir, "memory"));
+const preservedDirectories = [memoryDir, path.resolve(process.env.GENERATED_FEATURES_DIR || path.join(dataDir, "features")), path.resolve(process.env.DOCUMENTS_DIR || path.join(dataDir, "documents"))];
 function cleanupDataDir(): void {
   function cleanExceptMemory(directory: string): void {
-    if (directory === memoryDir) return;
-    if (!memoryDir.startsWith(directory + path.sep)) {
+    if (preservedDirectories.includes(directory)) return;
+    if (!preservedDirectories.some(saved => saved.startsWith(directory + path.sep))) {
       fs.rmSync(directory, { recursive: true, force: true });
       return;
     }
     if (!fs.existsSync(directory)) return;
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const target = path.join(directory, entry.name);
-      if (entry.isDirectory() || target === memoryDir) cleanExceptMemory(target);
+      if (entry.isDirectory() || preservedDirectories.includes(target)) cleanExceptMemory(target);
       else fs.rmSync(target, { force: true });
     }
   }

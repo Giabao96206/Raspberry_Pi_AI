@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VIRA · Hand Arcade</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1223;--panel:#17243b;--text:#f2f7ff;--muted:#9aafcc;--green:#64f0cf}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#163f42,var(--bg) 60%);color:var(--text);font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+    main{max-width:1000px;margin:auto;padding:38px 24px}header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:24px}.eyebrow{font-size:12px;letter-spacing:.2em;color:var(--green);font-weight:700}
+    h1{font-size:clamp(28px,5vw,44px);line-height:1.1;margin:12px 0}p{color:var(--muted);margin:12px 0}.layout{display:grid;grid-template-columns:minmax(240px,1fr) 1fr;gap:32px;align-items:start}
+    .device{background:#070b13;border:1px solid #31435c;border-radius:28px;padding:18px;box-shadow:0 24px 70px #0005;max-width:400px;margin:auto;width:100%}
+    #screen{display:block;width:100%;aspect-ratio:6/7;object-fit:contain;border-radius:12px;background:var(--bg);touch-action:none;user-select:none}.led{width:36px;height:4px;border-radius:4px;background:var(--green);margin:18px auto 0;box-shadow:0 0 16px #64f0cf66}
+    .card{border:1px solid #2c405d;background:#17243ba8;border-radius:18px;padding:20px;margin-bottom:16px}h2{font-size:18px;margin:0 0 12px}.games{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    button{font:inherit;font-size:14px;color:var(--text);background:#22344e;border:1px solid #3c5273;border-radius:10px;padding:11px 12px;cursor:pointer;text-align:left}button:hover{border-color:var(--green);background:#294b49}button:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+    button:disabled{opacity:.5;cursor:wait}.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.primary{background:#245c50;border-color:var(--green)}.badge{font-size:12px;color:var(--green);padding:6px 11px;border-radius:20px;border:1px solid #356355;white-space:nowrap}
+    ol{padding-left:20px;color:var(--muted)}li{padding-bottom:7px}strong{color:var(--text)}#status{min-height:22px;font-size:13px;margin:12px 0 0}#demo-controls{display:none}.small{font-size:12px;color:var(--muted)}a{color:var(--green)}
+    @media(max-width:680px){main{padding:24px 16px}.layout{grid-template-columns:1fr;gap:24px}.device{max-width:330px}.badge{display:none}header{margin-bottom:20px}}
+    #camera{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0b1223;border-radius:10px}
+    main{max-width:1600px}.layout{grid-template-columns:minmax(0,1fr) minmax(280px,30%)}
+    .device{max-width:none;padding:8px;border-radius:14px}#screen{height:max(420px,calc(100dvh - 245px));aspect-ratio:auto;object-fit:contain}
+    @media(max-width:680px){.layout{grid-template-columns:minmax(0,1fr)}#screen{height:auto;aspect-ratio:6/7}}
+    #hand-status{font-size:13px;color:var(--green);margin-bottom:0;min-height:20px}
+    body.embedded main{padding:12px;max-width:none}body.embedded header{display:none}
+    body.embedded .layout{grid-template-columns:minmax(0,1fr) minmax(280px,30%);gap:18px}
+    body.embedded .device{max-width:none;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+    body.embedded #screen{height:calc(100dvh - 65px);width:100%;aspect-ratio:auto;object-fit:contain;border-radius:0}
+    body.embedded .led{display:none}body.embedded #status{margin:5px 0;font-size:12px}
+    body.embedded .camera-card{border-color:#477b78}body.embedded .camera-card h2{font-size:16px}
+    button[aria-pressed='true']{border-color:var(--green);background:#245c50}body.painting #camera{max-height:200px}select{font:inherit;margin:12px 0 0 8px;padding:6px;border-radius:6px}#camera{cursor:zoom-in}#camera:fullscreen{width:100vw;height:100vh;background:#0b1223;object-fit:contain}
+    @media(max-width:680px){body.embedded main{padding:8px}body.embedded .layout{grid-template-columns:minmax(0,1fr);gap:12px}body.embedded #screen{height:auto;aspect-ratio:6/7;max-height:calc(100dvh - 55px)}body.embedded .card{padding:10px}body.embedded h2{font-size:14px}body.embedded button{font-size:12px;padding:8px}body.embedded .help-card{display:none}body.embedded #status{font-size:11px}body.embedded .camera-card{position:fixed;right:8px;bottom:8px;z-index:5;width:clamp(130px,38vw,190px);padding:6px;box-shadow:0 8px 30px #0009;background:#17243b}body.embedded .camera-card h2{font-size:10px;margin:0 0 5px}body.embedded .camera-card .small{display:none}body.embedded #hand-status{font-size:10px;margin:4px 0 0;min-height:0}}
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="eyebrow">VIRA / CAMERA PLAYGROUND</div><h1>Chơi bằng đôi tay.</h1><p>Đưa tay vào camera. Chọn trò chơi. Bắt đầu vui.</p></div><span class="badge" id="badge">Đang kết nối…</span></header>
+  <div class="layout">
+    <section aria-label="Màn hình game"><div class="device"><img id="screen" src="./frame.jpg" alt="Màn hình game trực tiếp từ Raspberry Pi" draggable="false"><div class="led"></div></div><p id="status" aria-live="polite">Đang lấy hình từ game…</p></section>
+    <section aria-label="Chọn trò chơi và hướng dẫn">
+      <div class="card camera-card"><h2>Camera · Góc nhìn bàn tay</h2><img id="camera" src="./camera.jpg" alt="Camera Pi trực tiếp, có các điểm và đường nối theo dõi bàn tay" role="button" tabindex="0" aria-label="Phóng to camera bàn tay"><p id="hand-status" aria-live="polite">Đưa cả bàn tay vào camera</p><p class="small">Chấm vàng: đầu ngón cái và trỏ. Chụm hai chấm để chọn. Bấm ảnh để phóng to camera.</p></div>
+      <div class="card" id="paint-controls" hidden><h2>Giấy vẽ của bạn</h2>
+        <p class="small">Chụm ngón cái–trỏ để hạ bút, thả để nhấc. Hoặc chọn hạ/nhấc bút cố định bên dưới.</p>
+        <div class="controls"><button data-paint="paint_mode" data-value="gesture">Theo cử chỉ</button><button data-paint="paint_mode" data-value="down">Hạ bút</button><button data-paint="paint_mode" data-value="up">Nhấc bút</button></div>
+        <div class="controls"><button data-paint="paint_tool" data-value="pen">Bút vẽ</button><button data-paint="paint_tool" data-value="eraser">Tẩy</button><button data-paint="undo">Hoàn tác</button><button data-paint="clear">Xóa giấy</button></div>
+        <div class="controls" aria-label="Màu bút"><button data-paint="paint_color" data-value="0">Đen</button><button data-paint="paint_color" data-value="1">Đỏ</button><button data-paint="paint_color" data-value="2">Xanh dương</button><button data-paint="paint_color" data-value="3">Xanh lá</button><button data-paint="paint_color" data-value="4">Tím</button><button data-paint="paint_color" data-value="5">Cam</button></div>
+        <label>Cỡ nét <select id="paint-size" aria-label="Cỡ nét bút"><option value="1">Mảnh · 1</option><option value="3" selected>Vừa · 3</option><option value="6">Đậm · 6</option><option value="10">Rất đậm · 10</option></select></label><p id="paint-state" aria-live="polite"></p>
+      </div>
+      <div class="card"><h2>Chọn cuộc vui</h2><div class="games">
+        <button data-game="0">01 · Hứng sao</button><button data-game="1">02 · Phá gạch</button><button data-game="2">03 · Né thiên thạch</button><button data-game="3">04 · Chạm bong bóng</button><button data-game="4">05 · Vẽ trên không</button><button data-game="5">06 · Oẳn tù tì</button>
+      </div><div class="controls"><button class="primary" data-action="pause" id="pause">Tạm dừng / tiếp tục</button><button data-action="home">Về menu</button></div></div>
+      <div class="card help-card"><h2>Chỉ cần một bàn tay</h2><ol>
+        <li>Đứng cách camera khoảng <strong>30–80 cm</strong>, đủ sáng và để cả bàn tay trong ảnh.</li>
+        <li><strong>Rê ngón trỏ</strong> để điều khiển. <strong>Chụm ngón cái và ngón trỏ</strong> để chọn, chạm bóng hoặc vẽ.</li>
+        <li>Giữ con trỏ ở <strong>biểu tượng ngôi nhà</strong> để về menu. Mất dấu tay sẽ tự dừng game.</li>
+      </ol><p class="small">Nút trên Pi: bấm để tạm dừng; giữ 0,8 giây để về menu. Ở menu: bấm để đổi trò, giữ để chọn, giữ 3 giây để thoát.</p></div>
+      <div class="card" id="demo-controls"><h2>Thử bằng chuột / cảm ứng</h2><p>Rê trên màn hình, giữ chuột hoặc chạm để giả lập chụm ngón. Với oẳn tù tì, chọn cử chỉ bên dưới.</p><div class="controls"><button data-gesture="rock">Búa</button><button data-gesture="paper">Bao</button><button data-gesture="scissors">Kéo</button></div></div>
+      <p class="small">Nhận diện xử lý ngay trên Pi. Camera không gửi hình lên dịch vụ AI; trình duyệt chỉ nhận màn hình game.</p>
+    </section>
+  </div>
+</main>
+<script>
+  if(new URLSearchParams(location.search).get('embedded')==='1')document.body.classList.add('embedded');
+  const screen = document.getElementById('screen');
+  const camera = document.getElementById('camera');
+  function expandCamera(){if(!document.fullscreenElement&&camera.requestFullscreen)camera.requestFullscreen().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}
+  camera.addEventListener('click',expandCamera);
+  camera.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();expandCamera();}});
+  const status = document.getElementById('status');
+  const badge = document.getElementById('badge');
+  let demo = false, connected = false, busy = false;
+  let pointer = {x:.5,y:.5,pinch:false,visible:false,gesture:''};
+  async function action(action, value) {
+    const response = await fetch('./action', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})});
+    if (!response.ok) throw new Error('Không gửi được lệnh game');
+    return response.json();
+  }
+  async function poll() {
+    let url, cameraUrl;
+    try {
+      const [frame, state, cameraResponse] = await Promise.all([fetch('./frame.jpg'),fetch('./status').then(r=>r.json()),fetch('./camera.jpg')]);
+      if (!frame.ok) throw new Error('Mất kết nối');
+      const blob = await frame.blob();
+      if (!blob.size) throw new Error('Chờ màn hình');
+      url = URL.createObjectURL(blob);
+      await new Promise((resolve,reject)=>{screen.onload=resolve;screen.onerror=reject;screen.src=url;});
+      if(cameraResponse.ok){const cameraBlob=await cameraResponse.blob();if(cameraBlob.size){cameraUrl=URL.createObjectURL(cameraBlob);await new Promise((resolve,reject)=>{camera.onload=resolve;camera.onerror=reject;camera.src=cameraUrl;});}}
+      demo = state.demo; connected = true;document.body.classList.toggle('painting',state.game==='paint');
+      document.getElementById('paint-controls').hidden=state.game!=='paint';
+      if(state.paint){
+        document.getElementById('paint-state').textContent=`${state.paint.tool==='eraser'?'Tẩy':'Bút vẽ'} · ${state.paint.down?'Đang chạm giấy':state.paint.mode==='down'?'Đã hạ — đưa tay vào giấy':'Đã nhấc bút'} · Nét ${state.paint.size}`;
+        document.querySelectorAll('[data-paint]').forEach(b=>{const key={paint_mode:'mode',paint_tool:'tool',paint_color:'color'}[b.dataset.paint];if(key)b.setAttribute('aria-pressed',String(String(state.paint[key])===b.dataset.value));});
+        document.getElementById('paint-size').value=String(state.paint.size);
+      }
+      document.getElementById('demo-controls').style.display = demo ? 'block' : 'none';
+      badge.textContent = demo ? 'CHẾ ĐỘ DEMO' : (state.hand ? 'ĐÃ THẤY BÀN TAY' : 'CHỜ BÀN TAY');
+      const gestureNames={rock:'Búa',paper:'Bao',scissors:'Kéo'};
+      document.getElementById('hand-status').textContent=demo?'Demo bằng chuột · Camera Pi chưa bật':state.hand?`Đã thấy bàn tay · ${state.pinch?'Đang chụm ngón':'Đang mở ngón'}${gestureNames[state.gesture]?' · '+gestureNames[state.gesture]:''}`:'Chưa thấy tay · Đưa cả bàn tay vào ảnh';
+      status.textContent = state.status || (demo ? 'Điều khiển bằng chuột hoặc cảm ứng.' : (state.hand ? 'Camera đang theo dõi tay.' : 'Đưa tay vào camera để tiếp tục.'));
+    } catch(error) { connected=false; badge.textContent='CHỜ KẾT NỐI'; status.textContent='Chưa nhận được hình. Kiểm tra terminal chạy game.'; }
+    finally { if(url) URL.revokeObjectURL(url);if(cameraUrl)URL.revokeObjectURL(cameraUrl);setTimeout(poll,100); }
+  }
+  document.querySelectorAll('[data-game]').forEach(button=>button.addEventListener('click',async()=>{
+    if(busy)return;busy=true;button.disabled=true;
+    try { await action('home'); await action('start',Number(button.dataset.game)); }
+    catch(error){status.textContent=error.message;} finally{busy=false;button.disabled=false;}
+  }));
+  document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>action(button.dataset.action).catch(error=>status.textContent=error.message)));
+  document.querySelectorAll('[data-paint]').forEach(button=>button.addEventListener('click',()=>{let value=button.dataset.value;if(button.dataset.paint==='paint_color')value=Number(value);action(button.dataset.paint,value).catch(error=>status.textContent=error.message);}));
+  document.getElementById('paint-size').addEventListener('change',event=>action('paint_size',Number(event.target.value)).catch(error=>status.textContent=error.message));
+  document.querySelectorAll('[data-gesture]').forEach(button=>button.addEventListener('click',()=>{pointer.gesture=button.dataset.gesture;pointer.visible=true;}));
+  function move(event){const box=screen.getBoundingClientRect();pointer.x=Math.max(0,Math.min(1,(event.clientX-box.left)/box.width));pointer.y=Math.max(0,Math.min(1,(event.clientY-box.top)/box.height));pointer.visible=true;}
+  screen.addEventListener('pointermove',move);
+  screen.addEventListener('pointerdown',event=>{if(!demo)return;move(event);pointer.pinch=true;screen.setPointerCapture(event.pointerId);});
+  screen.addEventListener('pointerup',event=>{pointer.pinch=false;if(screen.hasPointerCapture(event.pointerId))screen.releasePointerCapture(event.pointerId);});
+  screen.addEventListener('pointercancel',()=>{pointer.pinch=false;pointer.visible=false;});
+  screen.addEventListener('pointerleave',()=>{if(!pointer.pinch)pointer.visible=false;});
+  window.addEventListener('blur',()=>{pointer.pinch=false;pointer.visible=false;});
+  async function sendPointer(){
+    try {if(demo&&connected)await action('pointer',pointer);} catch(error){}
+    finally {setTimeout(sendPointer,80);}
+  }
+  sendPointer();
+  poll();
+</script>
+</body>
+</html>

@@ -33,7 +33,7 @@ export class DistanceSensorService {
       if (this.child !== child) return;
       try {
         const data = JSON.parse(line), at = Number(data.at) * 1000;
-        if (!Number.isInteger(data.mm) || data.mm <= 0 || data.mm >= 8191 || !Number.isFinite(at) || Date.now() - at >= 1500 || at > Date.now() + 500) {
+        if (!Number.isInteger(data.mm) || data.mm <= 0 || data.mm >= 8190 || !Number.isFinite(at) || Date.now() - at >= 1500 || at > Date.now() + 500) {
           this.latest = undefined; return;
         }
         this.latest = { value: data.mm / 10, at };

@@ -1,3 +1,6 @@
+import { websiteReaderTools } from "./website-reader-tools";
+import { spawn } from "child_process";
+import path from "path";
 import { LLMTool, ToolReturnTag } from "../type";
 import dotenv from "dotenv";
 import { proxyFetch } from "../cloud-api/proxy-fetch";
@@ -15,9 +18,9 @@ const googleCx = process.env.GOOGLE_SEARCH_CX || "";
 const googleConfigured = isConfiguredValue(googleApiKey) && isConfiguredValue(googleCx);
 const configuredProvider = process.env.WEB_SEARCH_PROVIDER?.trim().toLowerCase() || "auto";
 const nativeSearchAvailable = Boolean(openai) && !process.env.OPENAI_API_BASE_URL &&
-  (configuredProvider === "openai" || (configuredProvider === "auto" && process.env.LLM_SERVER?.toLowerCase() === "openai"));
+  configuredProvider === "openai";
 const webSearchProvider = configuredProvider === "auto"
-  ? isConfiguredValue(tavilyApiKey) ? "tavily" : isConfiguredValue(serpApiKey) ? "serp" : "auto"
+  ? isConfiguredValue(tavilyApiKey) ? "tavily" : isConfiguredValue(serpApiKey) ? "serp" : "bing"
   : configuredProvider;
 const imageSearchProvider = (webSearchProvider === "tavily" && isConfiguredValue(tavilyApiKey)) ||
   (webSearchProvider === "serp" && isConfiguredValue(serpApiKey)) ||
@@ -50,6 +53,7 @@ type SearchResponse = { source: string; results: SearchResult[]; summary?: strin
 const lastPage: { url: string; links: WebLink[] } = { url: "", links: [] };
 
 if (webSearchEnabled) {
+  webSearchTools.push(...websiteReaderTools);
   webSearchTools.push({
     type: "function",
     function: {
@@ -248,25 +252,38 @@ async function performUniversalWebSearch(params: {
 }
 
 async function runSearch(query: string, type: SearchType, limit: number): Promise<SearchResponse> {
+  if (["bing", "openai"].includes(webSearchProvider) && type === "sites") {
+    if (webSearchProvider === "openai") throw new Error("OpenAI Web Search giới hạn website bằng site:ten-mien trong truy vấn web; sites dành riêng cho Google Programmable Search.");
+    throw new Error("Bing miễn phí hỗ trợ giới hạn website bằng site:ten-mien trong truy vấn web.");
+  }
   if (type === "sites" && !googleConfigured) throw new Error("Pi chưa cấu hình Google Programmable Search.");
 
   const providers: Array<(signal: AbortSignal) => Promise<SearchResponse>> = [];
   const signal = AbortSignal.timeout(webToolTimeoutMs);
-  if (type === "sites") {
+  if (webSearchProvider === "openai") {
+    if (!nativeSearchAvailable) throw new Error("OpenAI Web Search cần OPENAI_API_KEY hợp lệ và endpoint OpenAI chính thức (không đặt OPENAI_API_BASE_URL tùy chỉnh).");
+    providers.push(attempt => searchOpenAI(query, type, limit, attempt));
+  } else if (type === "sites") {
     providers.push(attempt => searchGoogleProgrammable(query, limit, attempt));
   } else {
+    if (webSearchProvider === "bing" && type === "web") {
+      providers.push(attempt => searchBingRss(query, limit, attempt));
+    }
     if (webSearchProvider === "tavily" && isConfiguredValue(tavilyApiKey)) {
       providers.push(attempt => searchTavily(query, type, limit, attempt));
     }
     if (webSearchProvider === "serp" && isConfiguredValue(serpApiKey)) {
       providers.push(attempt => searchSerp(query, type, limit, attempt));
     }
-    if (webSearchProvider === "google" && googleConfigured && type === "web") {
-      providers.push(attempt => searchGoogleProgrammable(query, limit, attempt));
+    if (webSearchProvider === "google" && type === "web") {
+      providers.push(attempt => googleConfigured
+        ? searchGoogleProgrammable(query, limit, attempt) : searchGoogleBrowser(query, limit, attempt));
     }
-    if (type === "news") providers.push(attempt => searchGoogleNewsRss(query, limit, attempt));
-    if (nativeSearchAvailable) providers.push(attempt => searchOpenAI(query, type, limit, attempt));
-    if (type === "web") providers.push(attempt => searchDuckDuckGo(query, limit, attempt));
+    if (type === "news" && webSearchProvider !== "bing") providers.push(attempt => searchGoogleNewsRss(query, limit, attempt));
+    if (webSearchProvider === "bing" && type === "news") {
+      providers.push(attempt => searchBingRss(query, limit, attempt, true));
+    }
+    if (type === "web" && !["google", "bing"].includes(webSearchProvider)) providers.push(attempt => searchDuckDuckGo(query, limit, attempt));
   }
   // Leave a share of the total timeout for each remaining provider.
   const deadline = Date.now() + webToolTimeoutMs;
@@ -278,13 +295,61 @@ async function runSearch(query: string, type: SearchType, limit: number): Promis
       const response = await search(attempt);
       const results = normalizeResults(response.results, limit);
       if (results.length) return { ...response, results };
-    } catch {
+    } catch (error) {
+      if (webSearchProvider === "openai") {
+        if (signal.aborted) throw new Error("OpenAI Web Search hết thời gian chờ. Hãy thử lại.");
+        const status = (error as { status?: number })?.status;
+        throw new Error(status === 401 || status === 403
+          ? "OpenAI Web Search từ chối truy cập. Kiểm tra API key và quyền của tài khoản OpenAI."
+          : status === 429
+          ? "OpenAI Web Search đang giới hạn yêu cầu hoặc tài khoản hết hạn mức. Kiểm tra hạn mức/thanh toán rồi thử lại."
+          : "OpenAI Web Search hiện không khả dụng. Hãy thử lại; chưa chuyển sang nguồn khác.");
+      }
+      if (webSearchProvider === "google") {
+        throw new Error(error instanceof Error && /CAPTCHA/i.test(error.message)
+          ? "Google yêu cầu xác minh/CAPTCHA trên mạng của Pi. Không dùng tìm kiếm OpenAI hoặc nguồn có phí thay thế."
+          : "Google Search hiện không khả dụng hoặc hết thời gian chờ. Không dùng nguồn tìm kiếm có phí thay thế.");
+      }
       // Try the next source within the same request budget.
     }
   }
   throw new Error(signal.aborted
     ? "Hết thời gian tìm kiếm web. Hãy thử lại."
     : "Các nguồn tìm kiếm không trả về kết quả có thể kiểm chứng.");
+}
+
+async function searchBingRss(query: string, limit: number, signal: AbortSignal, news = false): Promise<SearchResponse> {
+  const params = new URLSearchParams({
+    q: query, format: "rss", setlang: `${searchLanguage}-${searchRegion}`, cc: searchRegion,
+  });
+  const response = await webToolFetch(`https://www.bing.com/${news ? "news/search" : "search"}?${params}`, { headers: webHeaders(), signal });
+  if (!response.ok) throw new Error(`Bing RSS HTTP ${response.status}`);
+  const xml = await readWebText(response);
+  if (!/<rss\b/i.test(xml) || !/<channel\b/i.test(xml)) {
+    throw new Error("Bing không trả RSS hợp lệ hoặc yêu cầu xác minh.");
+  }
+  const results: SearchResult[] = [];
+  for (const [, item] of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+    let url = extractXmlTag(item, "link").trim();
+    // Bing News wraps publisher links; return the source URL, not the tracker.
+    try {
+      const link = new URL(url);
+      if (link.hostname === "www.bing.com" && link.pathname === "/news/apiclick.aspx") {
+        url = link.searchParams.get("url") || url;
+      }
+    } catch { /* Invalid URLs are rejected by normalizeResults. */ }
+    const published = new Date(extractXmlTag(item, "pubDate"));
+    results.push({
+      title: cleanText(extractXmlTag(item, "title").replace(/<[^>]+>/g, " ")),
+      url,
+      snippet: cleanText(extractXmlTag(item, "description").replace(/<[^>]+>/g, " ")),
+      source: news ? cleanText(extractXmlTag(item, "News:Source")) : undefined,
+      published: news && !Number.isNaN(published.getTime()) ? published.toISOString() : undefined,
+    });
+    if (results.length >= limit * 3) break;
+  }
+  if (news) results.sort((a, b) => (Date.parse(b.published || "") || 0) - (Date.parse(a.published || "") || 0));
+  return { source: news ? "Bing News RSS" : "Bing RSS", results };
 }
 
 function normalizeResults(results: SearchResult[], limit: number): SearchResult[] {
@@ -424,6 +489,41 @@ function pickLink(links: WebLink[], linkText?: string, linkIndex?: number): WebL
     return contains[0];
   }
   throw new Error(`link_text '${linkText}' was not found`);
+}
+
+async function searchGoogleBrowser(query: string, limit: number, signal: AbortSignal): Promise<SearchResponse> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.resolve(__dirname, "../../scripts/google-search.cjs"),
+      query, String(limit), searchLanguage, searchRegion], {
+        stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32",
+      });
+    let output = "", failure = "";
+    let force: ReturnType<typeof setTimeout> | undefined;
+    const abort = () => {
+      child.kill("SIGTERM");
+      force = setTimeout(() => {
+        if (child.pid && process.platform !== "win32") {
+          try { process.kill(-child.pid, "SIGKILL"); } catch {}
+        } else child.kill("SIGKILL");
+      }, 2000);
+      force.unref();
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    child.stdout.on("data", chunk => {
+      output += chunk.toString();
+      if (output.length > 100000) child.kill("SIGTERM");
+    });
+    child.stderr.on("data", chunk => { failure = (failure + chunk.toString()).slice(-2000); });
+    child.once("error", error => { signal.removeEventListener("abort", abort); reject(error); });
+    child.once("close", code => {
+      clearTimeout(force);
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) return reject(new Error("Google Search hết thời gian chờ."));
+      if (code !== 0) return reject(new Error(failure.trim() || "Không mở được Chromium để tìm Google."));
+      try { resolve(JSON.parse(output)); } catch { reject(new Error("Google Search trả dữ liệu không hợp lệ.")); }
+    });
+  });
 }
 
 async function searchOpenAI(query: string, type: SearchType, limit: number, signal: AbortSignal): Promise<SearchResponse> {
@@ -629,6 +729,11 @@ function decodeHtml(text: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
+    .replace(/&#(x[0-9a-f]+|\d+);/gi, (entity, value: string) => {
+      const code = value[0].toLowerCase() === "x" ? parseInt(value.slice(1), 16) : Number(value);
+      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+        ? String.fromCodePoint(code) : entity;
+    })
     .replace(/&#39;/g, "'")
     .replace(/&#x2F;/g, "/");
 }

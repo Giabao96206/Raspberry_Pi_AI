@@ -1,5 +1,6 @@
 import { currentDeviceAction } from "../../config/device-features";
 import { motionLimits } from "../../device/robot-motion";
+import { observeRobotMotion } from "../../device/robot-motion-outcome";
 import { display } from "../../device/display";
 import { robotNavigationService } from "../../device/robot-navigation";
 import { LLMTool, ToolReturnTag } from "../../type";
@@ -38,7 +39,9 @@ export function registerRobotNavigationToolsPlugin(): void {
             timing: "seconds; turn degrees use estimated turn rate; distance_m uses estimated speed, no encoders/IMU. Unspecified left/right turn defaults to estimated 90 degrees.",
             estimatedTurnRateDps: Number(ctx.env.ROBOT_ESTIMATED_TURN_RATE_DPS || 90), estimatedSpeedMps: Number(ctx.env.ROBOT_ESTIMATED_SPEED_MPS || .18),
             physicalMotorEnabled: ctx.env.ROBOT_MOTOR_ENABLED === "true", simulation: ctx.env.ROBOT_SIMULATION !== "false",
-            safety: "Physical plans require valid front VL53L0X data, stop on front range/camera obstacles, sensor loss or control-loop delay. No automatic rerouting/retry after block. Rear sensing is missing: backward is simulation-only. No distance/angle accuracy guarantee." }),
+            distanceThresholdStopEnabled: ctx.env.ROBOT_MOTION_DISTANCE_STOP_ENABLED !== "false",
+            distanceSensorRequired: ctx.env.ROBOT_MOTION_REQUIRE_DISTANCE_SENSOR !== "false",
+            safety: "Front VL53L0X availability and valid readings are required only when distanceSensorRequired is true. Front range threshold stopping additionally follows distanceThresholdStopEnabled. When distanceSensorRequired is false, missing/invalid/close distance readings do not block direct movement. Camera obstacles and control-loop delay still stop motion. No automatic rerouting/retry after block. Rear sensing is missing: backward is simulation-only. No distance/angle accuracy guarantee." }),
         },
         {
           type: "function", function: { name: "runRobotMotion",
@@ -53,8 +56,18 @@ export function registerRobotNavigationToolsPlugin(): void {
               repeat: { type: "number", description: "Integer repetitions 1–5, default 1; expanded limit 64 steps and 60 sec." },
             }, required: ["steps"] } },
           func: async p => { try {
-            const result = await robotNavigationService.runMotionPlan(p?.steps, p?.repeat ?? 1, currentDeviceAction());
-            return success("Đã nhận chuỗi chuyển động; xem trạng thái để biết đã chạy xong hay bị chặn.", result);
+            const isCurrent = currentDeviceAction();
+            const accepted = await robotNavigationService.runMotionPlan(p?.steps, p?.repeat ?? 1, isCurrent);
+            const result = await observeRobotMotion(accepted, () => robotNavigationService.getStatus(), isCurrent);
+            const state = result.plan.state;
+            if (["blocked", "error", "stopped"].includes(state)) {
+              return `${ToolReturnTag.Error} Xe đã dừng ở bước ${result.plan.step_index + 1}: ${result.plan.reason || state}. Chưa hoàn thành lệnh. Không tự chạy lại.\n${JSON.stringify(result)}`;
+            }
+            return success(state === "completed"
+              ? "Bộ điều khiển đã hoàn tất chuỗi và gửi lệnh dừng. Góc/quãng đường là ước tính, không phải số đo bánh xe."
+              : result.status.motion === "S"
+                ? "Xe vẫn đang chờ, chưa xác nhận chuyển động. Không nói xe đang chạy hay đã hoàn tất."
+                : "Bộ điều khiển đang gửi lệnh chuyển động; chuỗi chưa hoàn tất. Dùng getRobotMotionStatus để kiểm tra tiếp.", result);
           } catch (e) { return failure(e); } },
         },
         {

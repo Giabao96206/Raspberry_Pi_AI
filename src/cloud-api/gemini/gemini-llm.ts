@@ -17,7 +17,7 @@ import {
 } from "../interface";
 import { ToolListUnion, ToolUnion, Part, Content } from "@google/genai";
 import moment from "moment";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import {
   consumePendingCapturedImgForChat,
   hasPendingCapturedImgForChat,
@@ -166,10 +166,7 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
     endResolve = resolve;
   }).finally(() => {
     // save chat history to file
-    fs.writeFileSync(
-      path.join(chatHistoryDir, chatHistoryFileName),
-      JSON.stringify(chat.getHistory(), null, 2),
-    );
+    writeChatHistorySnapshot(chatHistoryFileName, chat.getHistory());
   });
 
   let partialAnswer = "";

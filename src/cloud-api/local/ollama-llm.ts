@@ -16,7 +16,7 @@ import {
   ToolReturnTag,
 } from "../../type";
 import { ChatWithLLMStreamFunction, SummaryTextWithLLMFunction } from "../interface";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import moment from "moment";
 import {
   extractToolResponse,
@@ -279,10 +279,7 @@ const chatWithLLMStreamInternal = async (
     endResolve = resolve;
   }).finally(() => {
     // save chat history to file
-    fs.writeFileSync(
-      path.join(chatHistoryDir, chatHistoryFileName),
-      JSON.stringify(messages, null, 2),
-    );
+    writeChatHistorySnapshot(chatHistoryFileName, messages);
   });
   let partialAnswer = "";
   let partialThinking = "";

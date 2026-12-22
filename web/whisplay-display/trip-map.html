@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lộ trình xe máy · VIRA</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/trip-map.css?v=1">
+<script src="/vendor/leaflet/leaflet.js" defer></script><script src="/trip-map.js?v=1" defer></script></head>
+<body>
+  <main class="planner">
+    <aside class="route-panel" aria-label="Tìm và so sánh lộ trình">
+      <header><a href="/" class="brand">VIRA <span>/ KHÁM PHÁ</span></a><span class="mode">Xe máy</span><h1>Đi đâu hôm nay?</h1><p>Chọn đường đi. Chủ động chi phí.</p></header>
+      <form id="tripForm">
+        <div class="place-field"><label for="fromInput"><b>A</b> Điểm xuất phát</label><div class="search-row"><input id="fromInput" placeholder="Tên + thành phố, hoặc vĩ độ, kinh độ" maxlength="200" autocomplete="off"><button type="button" data-search="from" aria-label="Tìm điểm xuất phát">Tìm</button></div><div id="fromPlaces" class="places" aria-live="polite"></div><small id="fromSelected" class="chosen"></small></div>
+        <div class="place-field"><label for="toInput"><b>B</b> Điểm đến</label><div class="search-row"><input id="toInput" placeholder="Ví dụ: Cầu Rồng, Đà Nẵng" maxlength="200" autocomplete="off"><button type="button" data-search="to" aria-label="Tìm điểm đến">Tìm</button></div><div id="toPlaces" class="places" aria-live="polite"></div><small id="toSelected" class="chosen"></small></div>
+        <details class="assumptions"><summary>Giả định tính tiền xăng <span>Có thể chỉnh</span></summary><div class="fuel-fields"><label for="consumption">Tiêu hao (lít/100 km)<input id="consumption" type="number" min="0.1" max="30" step="0.1" value="2" required></label><label for="fuelPrice">Giá xăng (đ/lít)<input id="fuelPrice" type="number" min="1000" max="100000" step="100" value="25000" required></label></div><p>Số mẫu để ước tính, không phải giá xăng hiện hành. Nhập thông số xe và giá bạn thực trả.</p></details>
+        <button id="planButton" class="primary" type="submit" disabled>So sánh tuyến đường ↗</button>
+      </form>
+      <p id="tripStatus" class="status" role="status">Tìm địa điểm hoặc chọn A và B trực tiếp trên bản đồ.</p>
+      <section id="routeResults" class="results" aria-label="Các tuyến đường" hidden><div class="results-heading"><h2>Các tuyến tìm được</h2><span id="routeCount"></span></div><p class="cost-caption">Xếp theo tiền xăng + khoản phí bạn đã nhập.</p><div id="routeCards"></div><div id="tripNotes" class="trip-notes"></div></section>
+      <footer><p>OpenStreetMap · Photon · Valhalla / FOSSGIS</p><p>Tên địa điểm và tọa độ được gửi đến dịch vụ bản đồ công cộng khi bạn tìm. Dịch vụ miễn phí có giới hạn sử dụng và có thể tạm gián đoạn.</p><a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Báo lỗi dữ liệu bản đồ ↗</a></footer>
+    </aside>
+    <section class="map-area" aria-label="Bản đồ lộ trình"><div id="tripMap"></div><div class="map-tools"><span>Chạm bản đồ để đặt</span><button id="pickFrom" type="button" aria-pressed="true">A · Xuất phát</button><button id="pickTo" type="button" aria-pressed="false">B · Điểm đến</button></div><p id="mapNotice" class="map-notice" hidden>Ảnh nền chưa tải được. Bạn vẫn có thể xem tuyến và thử lại sau.</p><div class="map-label">HÀNH TRÌNH CỦA BẠN <span>XE MÁY · ƯỚC TÍNH</span></div></section>
+  </main>
+</body></html>

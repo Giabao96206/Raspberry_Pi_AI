@@ -1,19 +1,90 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Whisplay Web Display</title>
+  <meta name="theme-color" content="#222222" />
+  <title>VIRA · Không gian trò chuyện</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=studio-1" />
+  <link rel="stylesheet" href="/workspace.css?v=charcoal-1" />
 </head>
-<body>
-  <div class="wrap">
+<body class="face-mode">
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="ui-face" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="6"/><path d="M12 2v3M8 10v2m8-2v2m-7 4c1.5 1 4.5 1 6 0"/></symbol>
+    <symbol id="ui-chat" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-8 8H4l1.6-4A8 8 0 1 1 20 11.5Z"/><path d="M8 10h8m-8 4h5"/></symbol>
+    <symbol id="ui-memory" viewBox="0 0 24 24"><path d="M5 7V3m0 0H1m4 0L2.8 5.2A9 9 0 1 0 12 3"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="ui-document" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8m-8 4h5"/></symbol>
+    <symbol id="ui-map" viewBox="0 0 24 24"><path d="m9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Zm0 0V3m6 18V6"/></symbol>
+    <symbol id="ui-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></symbol>
+    <symbol id="ui-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="ui-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3ZM20 2v4m-2-2h4"/></symbol>
+    <symbol id="ui-game" viewBox="0 0 24 24"><path d="M7 7h10a4 4 0 0 1 3.9 3.1l1 5a3 3 0 0 1-5 2.8L15 16H9l-1.9 1.9a3 3 0 0 1-5-2.8l1-5A4 4 0 0 1 7 7Z"/><path d="M7 10v5m-2.5-2.5h5m6.5-.5h.01m3 2h.01"/></symbol>
+    <symbol id="ui-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+  </defs></svg>
+  <nav class="studio-rail" aria-label="Không gian VIRA">
+    <a class="rail-brand" href="/" aria-label="VIRA trang chủ">V<span></span></a>
+    <div class="rail-section">
+      <button class="rail-action" type="button" data-view="face" aria-label="Khuôn mặt AI" aria-pressed="true" title="Khuôn mặt AI"><svg class="ui-icon"><use href="#ui-face"/></svg><span>Khuôn mặt</span></button>
+      <button class="rail-action" type="button" data-view="chat" aria-label="Mở cuộc trò chuyện" aria-pressed="false" title="Trò chuyện"><svg class="ui-icon"><use href="#ui-chat"/></svg><span>Trò chuyện</span></button>
+    </div>
+    <div class="rail-divider"></div>
+    <div class="rail-section">
+      <button class="rail-action" type="button" data-simulation-open aria-label="Mở mô phỏng" title="Mô phỏng"><svg class="ui-icon"><use href="#ui-spark"/></svg><span>Mô phỏng</span></button>
+      <a class="rail-action" href="/memory.html" aria-label="Ký ức cá nhân" title="Ký ức"><svg class="ui-icon"><use href="#ui-memory"/></svg><span>Ký ức</span></a>
+      <a class="rail-action" href="/documents.html" aria-label="Tài liệu của bạn" title="Tài liệu"><svg class="ui-icon"><use href="#ui-document"/></svg><span>Tài liệu</span></a>
+      <a class="rail-action" href="/trip-map.html" data-travel-map aria-label="Lộ trình xe máy" title="Lộ trình"><svg class="ui-icon"><use href="#ui-map"/></svg><span>Lộ trình</span></a>
+    </div>
+    <a class="rail-device" href="/robot-map.html" aria-label="Bản đồ robot" title="Bản đồ robot"><svg class="ui-icon"><use href="#ui-face"/></svg><span>THIẾT BỊ</span></a>
+  </nav>
+  <section id="faceStage" class="face-stage" aria-label="Khuôn mặt VIRA 3D" data-expression="idle">
+    <div class="face-brand"><span class="face-brand-dot"></span> VIRA <small>KHÔNG GIAN CỦA BẠN</small></div>
+    <p class="face-date" data-workspace-date></p>
+    <div id="faceCanvas" class="face-canvas" aria-hidden="true"></div>
+    <div id="faceFallback" class="face-fallback" aria-hidden="true"><div class="fallback-visor"><i></i><i></i><b></b></div></div>
+    <aside id="faceWelcome" class="face-welcome" aria-label="Gợi ý bắt đầu trò chuyện">
+      <span class="welcome-eyebrow"><svg class="ui-icon"><use href="#ui-spark"/></svg> CÙNG BẠN MỖI NGÀY</span>
+      <h2>Chào bạn,<br>mình là <em>VIRA.</em></h2>
+      <p>Một câu hỏi, một ý tưởng,<br>hay đơn giản là một câu chuyện.</p>
+      <div class="welcome-prompts">
+        <button type="button" data-prompt="Tìm giúp tôi những tin công nghệ mới nhất hôm nay."><svg class="ui-icon"><use href="#ui-search"/></svg><span>Tìm điều mới mẻ</span><svg class="ui-icon prompt-arrow"><use href="#ui-arrow"/></svg></button>
+        <button type="button" data-prompt="Giúp tôi lên ý tưởng cho một dự án mới nhé."><svg class="ui-icon"><use href="#ui-spark"/></svg><span>Cùng lên ý tưởng</span><svg class="ui-icon prompt-arrow"><use href="#ui-arrow"/></svg></button>
+        <button type="button" data-prompt="Bạn có những trò chơi điều khiển bằng tay nào?"><svg class="ui-icon"><use href="#ui-game"/></svg><span>Chơi bằng đôi tay</span><svg class="ui-icon prompt-arrow"><use href="#ui-arrow"/></svg></button>
+      </div>
+    </aside>
+    <aside id="faceTranscript" class="face-transcript" aria-label="Cuộc trao đổi đang diễn ra" hidden>
+      <div class="face-transcript-title"><svg class="ui-icon"><use href="#ui-chat"/></svg> CUỘC TRÒ CHUYỆN CỦA MÌNH</div>
+      <div class="face-transcript-label">Bạn</div><p id="faceQuestion"></p><div class="face-transcript-scroll"><div class="face-transcript-label">VIRA</div><p id="faceAnswer" aria-live="off"></p></div>
+    </aside>
+    <form id="faceComposer" class="face-composer" aria-label="Nhắn tin nhanh với VIRA">
+      <div class="face-composer-heading"><label for="faceTextInput">Nhắn VIRA</label><span>Góc nhỏ của bạn</span></div>
+      <textarea id="faceTextInput" rows="2" aria-label="Tin nhắn nhanh" placeholder="Bạn đang nghĩ gì thế?…"></textarea>
+      <div class="face-composer-actions"><button id="faceTalk" type="button" aria-label="Nhấn giữ để nói với VIRA"><svg class="ui-icon"><use href="#ui-mic"/></svg>Giữ để nói</button><span>Enter <kbd>↵</kbd></span><button id="faceTextSend" type="submit" aria-label="Gửi tin nhắn nhanh" disabled><svg class="ui-icon"><use href="#ui-arrow"/></svg></button></div>
+    </form>
+    <div class="face-caption"><div class="face-caption-state"><span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="faceState" role="status">Đang kết nối…</span></div><p id="faceHint">Gọi <strong>“Alo VIRA”</strong> hoặc giữ nút micro để nói</p></div>
+    <div class="face-signature"><span class="signature-mark">✳</span><span>MỘT CHÚT TÒ MÒ. MỘT CHÚT SÁNG TẠO.</span></div>
+  </section>
+  <button id="displayModeToggle" class="display-mode-toggle" type="button" aria-pressed="false" aria-controls="faceStage" title="Đổi giữa khuôn mặt AI và trò chuyện"><svg class="ui-icon" aria-hidden="true"><use href="#ui-chat"/></svg><span id="displayModeLabel">Trò chuyện</span><i class="face-unread" hidden></i><span class="mode-shortcut" aria-hidden="true">↗</span></button>
+  <button id="travelMapOpen" class="travel-map-open" type="button" aria-haspopup="dialog" aria-controls="travelMapDialog"><svg class="ui-icon" aria-hidden="true"><use href="#ui-map"/></svg>Lộ trình xe máy</button>
+  <div class="workspace-connection" data-connection-state="connecting"><i></i><span data-connection-label>Đang kết nối</span></div>
+  <header class="app-header">
+    <a class="brand" href="/" aria-label="VIRA trang chủ"><span class="brand-mark">V</span><span>Không gian trò chuyện<small>VIRA · Luôn sẵn sàng lắng nghe</small></span></a>
+    <nav aria-label="Điều hướng"><a href="/memory.html">Ký ức</a><a href="/documents.html">Tài liệu</a><a href="/trip-map.html" data-travel-map>Lộ trình</a><a href="/robot-map.html">Robot</a></nav>
+  </header>
+  <main class="wrap">
+    <section class="conversation" aria-label="Trò chuyện với VIRA">
+      <div class="conversation-heading"><div class="conversation-identity"><div id="viraEyes" class="vira-eyes" data-state="idle" role="img" aria-label="Đôi mắt VIRA: sẵn sàng"><span class="vira-eye vira-eye-left"></span><span class="vira-eye vira-eye-right"></span></div><div><span class="eyebrow">MỌI CÂU CHUYỆN ĐỀU ĐÁNG LẮNG NGHE</span><h1>Trò chuyện cùng VIRA</h1></div></div><span class="session-label"><span></span>Giọng nói &amp; văn bản</span></div>
+      <div class="chat-toolbar">
+        <label for="chatConversation">Hội thoại</label>
+        <select id="chatConversation"><option value="">Mới nhất</option></select>
+        <a href="/memory.html" title="Tìm kiếm toàn bộ hội thoại">Tra cứu tất cả ↗</a>
+      </div>
+      <p id="chatNotice" class="chat-notice" role="status">Đang tải hội thoại…</p>
     <div class="screen">
       <div class="screen-inner">
         <div class="header">
@@ -51,6 +122,13 @@
             <div class="text-content" id="textContent"></div>
           </div>
         </div>
+        <div id="chatPanel" class="chat-panel" hidden>
+          <div id="chatThread" class="chat-thread" role="log" aria-label="Lịch sử cuộc hội thoại" aria-live="off" tabindex="0">
+            <button id="chatOlder" class="chat-older" type="button" hidden>Tải tin nhắn trước</button>
+            <div id="chatMessages"></div>
+          </div>
+          <button id="chatLatest" class="chat-latest" type="button" hidden>Tin mới nhất ↓</button>
+        </div>
         <div class="approval-bar" id="approvalBar">
           <div class="approval-action">
             <span class="tap-dot"></span>
@@ -67,7 +145,32 @@
         <div class="dim" id="dim"></div>
       </div>
     </div>
-    <div class="side">
+      <div class="card" id="textInputCard">
+        <label class="title" for="textInput">Tin nhắn của bạn</label>
+        <div class="text-input-wrap">
+          <textarea id="textInput" aria-label="Message" placeholder="Hỏi VIRA điều gì đó…" rows="2"></textarea>
+          <button id="textSendBtn" title="Gửi tin nhắn (Enter)" aria-label="Send message">➤</button>
+        </div>
+        <p class="composer-hint"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg> Cứ tự nhiên như trò chuyện với một người bạn.<span>Enter để gửi · Shift + Enter xuống dòng</span></p>
+      </div>
+    </section>
+    <aside class="side" aria-label="Tiện ích và thiết bị">
+      <div class="side-heading"><span>Mọi thứ trong tầm tay</span><small>TIỆN ÍCH</small></div>
+      <section class="card memory-card" lang="vi"><div class="utility-card-heading"><span class="utility-icon"><svg class="ui-icon"><use href="#ui-memory"/></svg></span><div><div class="title">Ký ức cá nhân</div><p>Những điều đáng nhớ của bạn.</p></div></div><a class="map-link" href="/memory.html">Xem và quản lý ký ức <span>↗</span></a></section>
+      <section class="card"><div class="title">Mô phỏng động</div><p class="utility-note">Nhờ VIRA mô phỏng một thuật toán hoặc nguyên lý để khám phá trực tiếp.</p><button id="simulationLibraryOpen" class="map-link document-open" type="button">Mở mô phỏng gần nhất ↗</button></section>
+      <section class="card" lang="vi" aria-label="Thông báo Gmail">
+        <div class="title">Giữ bạn cập nhật</div>
+        <label class="notification-toggle">
+          <span>Báo khi có email Gmail mới</span><input type="checkbox" id="gmailNotificationsToggle" disabled>
+        </label>
+        <p id="gmailNotificationsStatus" class="utility-status" role="status">Đang đọc thiết lập…</p>
+        <p class="utility-note">Bạn vẫn có thể nhờ VIRA đọc mail khi tắt thông báo.</p>
+      </section>
+      <section class="card" lang="vi" aria-label="Tài liệu">
+        <div class="utility-card-heading"><span class="utility-icon utility-icon-blue"><svg class="ui-icon"><use href="#ui-document"/></svg></span><div><div class="title">Góc làm việc</div><p>Tài liệu, biểu đồ và lịch của bạn.</p></div></div>
+        <a class="map-link" href="/documents.html" target="_blank" rel="noopener">Mở kho tài liệu <span>↗</span></a>
+        <button class="map-link document-open" id="documentOpen" type="button">Xem tài liệu gần nhất <span>↗</span></button>
+      </section>
       <section lang="vi" class="card environment-card" aria-labelledby="environmentTitle" id="environmentCard">
         <div class="title" id="environmentTitle">Môi trường · BMP180</div>
         <dl class="environment-readings">
@@ -85,30 +188,43 @@
         <div class="status-text" id="ledText">--</div>
       </div>
       <div class="card">
-        <div class="title">Button</div>
-        <button class="button" id="btn">PRESS</button>
+        <div class="title">Trò chuyện bằng giọng nói</div>
+        <button class="button" id="btn" aria-label="Nhấn giữ để nói">Giữ để nói</button>
         <div class="status-text" id="btnText">released</div>
       </div>
       <div class="card" id="webAudioCard" style="display:none">
-        <div class="title">Web Audio</div>
+        <div class="title">Micro &amp; Camera</div>
         <div class="status-text" id="micIndicator" style="display:none;color:#f55">● REC</div>
         <div class="status-text" id="camIndicator" style="display:none;color:#5af">● CAM</div>
       </div>
-      <div class="card" id="textInputCard">
-        <div class="title">Text Input</div>
-        <div class="text-input-wrap">
-          <textarea id="textInput" aria-label="Message" placeholder="Type a message… Enter to send, Shift+Enter for a new line." rows="6"></textarea>
-          <button id="textSendBtn" title="Send (Enter)" aria-label="Send message">➤</button>
-        </div>
-      </div>
       <div class="card">
-        <div class="title">Robot Navigation</div>
-        <a class="map-link" href="/robot-map.html">OPEN MAP</a>
+        <div class="title">Di chuyển</div>
+        <a class="map-link" href="/robot-map.html">Mở bản đồ robot ↗</a>
       </div>
-    </div>
-  </div>
+    </aside>
+  </main>
+  <dialog class="document-dialog" id="documentDialog" aria-label="Tài liệu của bạn">
+    <div class="document-dialog-bar"><strong>Tài liệu của bạn</strong><form method="dialog"><button aria-label="Đóng tài liệu">Đóng ✕</button></form></div>
+    <iframe id="documentPreview" title="Xem trước tài liệu" hidden loading="lazy"></iframe>
+    <p id="documentEmpty">Chưa có tài liệu. Bạn có thể nhờ VIRA tạo báo cáo, biểu đồ hoặc thời khóa biểu.</p>
+  </dialog>
 
-  <script src="/app.js"></script>
+  <dialog class="travel-map-dialog" id="travelMapDialog" aria-label="Bản đồ lộ trình xe máy">
+    <div class="document-dialog-bar"><strong>Lộ trình của bạn <small>· Xe máy</small></strong><form method="dialog"><button aria-label="Đóng bản đồ">Đóng ✕</button></form></div>
+    <iframe id="travelMapFrame" title="Bản đồ và so sánh chi phí xe máy"></iframe>
+  </dialog>
+  <dialog class="simulation-dialog" id="simulationDialog" aria-label="Mô phỏng động"><div class="document-dialog-bar"><strong id="simulationPanelTitle">Mô phỏng động</strong><div><button id="simulationMinimize" type="button">Thu gọn</button><button id="simulationClose" type="button" aria-label="Đóng mô phỏng">Đóng ✕</button></div></div><iframe id="simulationFrame" title="Phòng mô phỏng tương tác"></iframe></dialog>
+  <button id="simulationRestore" class="simulation-restore" type="button" hidden>Mở mô phỏng ↗</button>
+  <script src="/app.js?v=simulation-1"></script>
+  <script src="/simulation-panel.js?v=1" defer></script>
+  <script src="/travel-map-panel.js?v=1" defer></script>
+  <script src="/chat-history.js?v=1" defer></script>
+  <script src="/face-composer.js?v=1" defer></script>
+  <script src="/workspace-ui.js?v=studio-1" defer></script>
+  <script src="/face-avatar.js?v=studio-1" type="module"></script>
   <script src="/environment.js?v=1" defer></script>
+  <script src="/documents-panel.js?v=speech-face-2" defer></script>
+  <script src="/hand-games-panel.js?v=floating-camera-v3" defer></script>
+  <script src="/notification-settings.js?v=1" defer></script>
 </body>
 </html>

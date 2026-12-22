@@ -209,9 +209,9 @@ class MotorController:
 
 
 try:
-    from distance_sensor import Vl53l0x
+    from distance_sensor import Vl53l0x, valid_distance_mm
 except ImportError:
-    from .distance_sensor import Vl53l0x
+    from .distance_sensor import Vl53l0x, valid_distance_mm
 
 
 class RobotNavigation:
@@ -260,6 +260,8 @@ class RobotNavigation:
         self.node_spacing_m = float(os.getenv("ROBOT_MAP_NODE_SPACING_M", "0.35"))
         self.node_interval_s = float(os.getenv("ROBOT_MAP_NODE_INTERVAL_S", "1.5"))
         self.obstacle_stop_mm = int(os.getenv("ROBOT_OBSTACLE_STOP_MM", "280"))
+        self.motion_distance_stop_enabled = env_bool("ROBOT_MOTION_DISTANCE_STOP_ENABLED", True)
+        self.motion_require_distance = env_bool("ROBOT_MOTION_REQUIRE_DISTANCE_SENSOR", True)
         self.arrival_tolerance_m = float(os.getenv("ROBOT_ARRIVAL_TOLERANCE_M", "0.20"))
         self.heading_tolerance_deg = float(os.getenv("ROBOT_HEADING_TOLERANCE_DEG", "12"))
         self.sim_leg_m = float(os.getenv("ROBOT_SIMULATION_LEG_M", "1.8"))
@@ -475,7 +477,11 @@ class RobotNavigation:
 
     def _obstacle_reason(self) -> tuple[str, dict[str, Any]]:
         vision = self._fresh_vision()
-        if self.distance_mm is not None and self.distance_mm <= self.obstacle_stop_mm:
+        check_distance = self.mode != 'motion_sequence' or (
+            getattr(self, 'motion_require_distance', True)
+            and getattr(self, 'motion_distance_stop_enabled', True)
+        )
+        if check_distance and self.distance_mm is not None and self.distance_mm <= self.obstacle_stop_mm:
             return f"distance sensor: {self.distance_mm} mm", vision
         if vision.get("center_blocked"):
             labels = sorted(
@@ -584,7 +590,7 @@ class RobotNavigation:
     def _stop_if_distance_unavailable(self) -> bool:
         if not (self.motor.enabled and self.require_distance):
             return False
-        if self.tof.available and self.distance_mm is not None:
+        if self.tof.available and valid_distance_mm(self.distance_mm):
             return False
         self._set_motion("S")
         self.mode = "blocked"
@@ -678,7 +684,7 @@ class RobotNavigation:
             if self.motor.enabled:
                 if any(s['action'] == 'backward' for s in normalized):
                     raise RuntimeError('Physical reverse needs rear obstacle sensing; currently simulation-only')
-                if not self.tof.available:
+                if getattr(self, 'motion_require_distance', True) and not self.tof.available:
                     raise RuntimeError('A working VL53L0X is required for physical motion plans')
                 if not self.motor.connect():
                     raise RuntimeError(f'Arduino UART unavailable: {self.motor.error}')
@@ -703,7 +709,9 @@ class RobotNavigation:
         step = plan.steps[plan.index] if plan.index < len(plan.steps) else None
         reason = ''
         if step and step['action'] != 'wait':
-            if self.motor.enabled and (not self.tof.available or self.distance_mm is None):
+            if self.motor.enabled and getattr(self, 'motion_require_distance', True) and (
+                not self.tof.available or not valid_distance_mm(self.distance_mm)
+            ):
                 reason = 'No valid VL53L0X reading'
             obstacle, vision = self._obstacle_reason()
             if obstacle:
@@ -716,6 +724,8 @@ class RobotNavigation:
             if plan.last_tick is None and now < self.motion_plan_ready_until and reason in ('No valid VL53L0X reading', 'No fresh camera obstacle frame'):
                 self._set_motion('S')
                 return
+            if reason == 'No valid VL53L0X reading' and getattr(self.tof, 'error', ''):
+                reason += ': ' + self.tof.error
             plan.cancel(reason, 'blocked')
             self._set_motion('S')
             self.mode = 'blocked'
@@ -770,6 +780,9 @@ class RobotNavigation:
                 "motion": self.motion_command,
                 "motion_plan": self.motion_plan.snapshot() if self.motion_plan else None,
                 "distance_mm": self.distance_mm,
+                "motion_distance_stop_enabled": self.motion_distance_stop_enabled,
+                "motion_require_distance_sensor": self.motion_require_distance,
+                "obstacle_stop_mm": self.obstacle_stop_mm,
                 "heading_source": "estimated",
                 "current_node_id": self.current_node_id,
                 "target_id": self.target_id,
@@ -790,6 +803,8 @@ class RobotNavigation:
                     "serial_port": self.motor.port,
                     "vl53l0x": self.tof.available,
                     "vl53l0x_error": self.tof.error,
+                    "vl53l0x_valid": valid_distance_mm(self.distance_mm),
+                    "vl53l0x_raw_mm": getattr(self.tof, 'raw_mm', None),
                 },
                 "map": {
                     "nodes": len(self.map_data["nodes"]),
