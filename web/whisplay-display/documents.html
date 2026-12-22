@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tài liệu · Vira</title>
+  <link rel="stylesheet" href="/documents.css">
+</head>
+<body>
+  <main>
+    <header><a href="/">← Trò chuyện</a><h1>Tài liệu của bạn</h1></header>
+    <label for="documentList">Tài liệu đã lưu</label>
+    <select id="documentList"><option value="">Đang tải…</option></select>
+    <p id="documentStatus" role="status"></p>
+    <nav aria-label="Xuất tài liệu">
+      <a id="wordDownload" hidden>Tải Word .docx</a>
+      <a id="googleDocument" hidden target="_blank" rel="noopener noreferrer">Mở Google Docs</a>
+      <button id="publishGoogle" disabled>Xuất sang Google Docs</button>
+    </nav>
+    <article id="documentContent" aria-label="Nội dung tài liệu"></article>
+  </main>
+  <script src="/documents.js" defer></script>
+</body>
+</html>

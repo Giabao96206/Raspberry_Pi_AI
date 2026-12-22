@@ -105,7 +105,7 @@ export function registerRpsToolsPlugin(): void {
           function: {
             name: "playRockPaperScissors",
             description:
-              "BẮT BUỘC GỌI TOOL NÀY KHI NGƯỜI DÙNG MUỐN CHƠI OẲN TÙ TÌ (KÉO BÚA BAO). Tuyệt đối không tự trả lời bằng văn bản thay cho tool. Tool sẽ bật camera lên màn hình để phân tích cử chỉ tay người dùng và chốt kết quả tự động. Bạn phải chọn trước 'kéo', 'búa', hoặc 'bao' trong tham số.",
+              "Đấu oẳn tù tì một vòng bằng camera và đọc kết quả. Với game tương tác hiển thị trên web, dùng handArcade action=start game=rps thay cho công cụ này. Tool sẽ bật camera lên màn hình để phân tích cử chỉ tay người dùng và chốt kết quả tự động. Bạn phải chọn trước 'kéo', 'búa', hoặc 'bao' trong tham số.",
             parameters: {
               type: "object",
               properties: {

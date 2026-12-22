@@ -1,0 +1,21 @@
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const directory=fs.mkdtempSync(path.join(os.tmpdir(),'memory-e2e-'));
+process.env.MEMORY_ARCHIVE_DIR=directory;process.env.MEMORY_ENABLED='true';process.env.WHISPLAY_WEB_ENABLED='true';process.env.WHISPLAY_WEB_HOST='127.0.0.1';
+fs.writeFileSync(path.join(directory,'archive.json'),JSON.stringify({initialized:true}));fs.writeFileSync(path.join(directory,'memory.sqlite3'),'');
+const {archiveRequest}=require('../dist/memory/archive'),{registerMemoryRoutes}=require('../dist/memory/routes');
+const Koa=require('koa'),Router=require('@koa/router'),parser=require('koa-bodyparser');
+const {chromium}=require('../remote/zalo-agent/node_modules/playwright');
+(async()=>{let server,browser;try{
+ const turn=await archiveRequest({action:'save',user:'Tôi đang làm dự án robot VIRA. '+'Nội dung được giữ đầy đủ. '.repeat(900)+'HẾT NGUYÊN VĂN',assistant:'Đã lựa chọn Raspberry Pi',at:'2019-02-01T00:00:00+00:00'});
+ await archiveRequest({facts:[{key:'project:vira',content:'Dự án VIRA đang thực hiện'}],source_turn:turn.id});
+ const app=new Koa(),router=new Router();app.use(parser());registerMemoryRoutes(router);app.use(router.routes());app.use(ctx=>{if(ctx.path==='/memory.html'){ctx.type='html';ctx.body=fs.readFileSync('web/whisplay-display/memory.html');}else if(ctx.path==='/memory.js'){ctx.type='application/javascript';ctx.body=fs.readFileSync('web/whisplay-display/memory.js');}});
+ server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();page.on('dialog',d=>d.accept());const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/memory.html');
+ await page.getByRole('button',{name:'Hồ sơ & dự án'}).click();await page.getByRole('button',{name:'Sửa',exact:true}).click();await page.getByRole('textbox',{name:'Sửa ký ức'}).fill('Dự án VIRA đã hoàn thành');await page.getByRole('button',{name:'Lưu ký ức'}).click();await page.waitForFunction(()=>document.querySelector('#facts').textContent.includes('đã hoàn thành'));
+ assert((await archiveRequest({})).facts.some(f=>f.content==='Dự án VIRA đã hoàn thành'));
+ await page.getByRole('button',{name:'Hội thoại',exact:true}).click();await page.getByRole('searchbox').fill('robot');await page.locator('#from').fill('2019-01-01');await page.locator('#to').fill('2019-12-31');await page.getByRole('button',{name:'Tìm',exact:true}).click();await page.getByRole('button',{name:'Đọc nguyên văn'}).click();await page.waitForFunction(()=>document.querySelector('#detail').textContent.includes('HẾT NGUYÊN VĂN'));
+ await page.getByRole('button',{name:'Mở hội thoại',exact:true}).click();await page.getByRole('button',{name:'Xóa hội thoại này'}).click();await page.waitForFunction(()=>document.querySelector('#results').textContent.includes('Chưa tìm thấy'));
+ const stats=await archiveRequest({action:'stats'});assert.equal(stats.turns,0);assert.equal(stats.facts,0);assert.deepEqual(errors,[]);
+ console.log('PASS: real browser → memory HTTP routes → SQLite → full history/profile editing/source deletion');
+}finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));fs.rmSync(directory,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

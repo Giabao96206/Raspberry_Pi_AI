@@ -1,3 +1,6 @@
+import { onSpeechVisual, speechVisualSnapshot } from "./speech-visual";
+import { onArchiveChanged } from "../memory/archive";
+import { registerMemoryRoutes } from "../memory/routes";
 import fs from "fs";
 import path from "path";
 import http from "http";
@@ -23,7 +26,15 @@ import {
 } from "./web-audio-bridge";
 import type { Status } from "./display";
 import { environmentWebReader } from "./web-environment";
-import { createWebAuth } from "./web-auth";
+import { featureStore } from "../features/store";
+import { createWebAuth, webDisplayIsPrivate } from "./web-auth";
+import { registerDocumentRoutes } from "../documents/routes";
+import { registerHandGamesRoutes } from "./hand-games-routes";
+import { registerTravelRoutes } from "../maps/routes";
+import { onTravelMap } from "../maps/travel";
+import { registerSimulationRoutes } from "../simulations/routes";
+import { onSimulation } from "../simulations/service";
+import { registerGmailNotificationRoutes } from "./gmail-notification-routes";
 
 type ButtonHandler = () => void;
 
@@ -51,6 +62,10 @@ export class WebDisplayServer implements WebAudioBridgeServer {
   private server: http.Server | null = null;
   private wsServer: WebSocketServer | null = null;
   private wsClients = new Set<WebSocket>();
+  private unsubscribeChat?: () => void;
+  private unsubscribeSpeech?: () => void;
+  private unsubscribeTravel?: () => void;
+  private unsubscribeSimulation?: () => void;
 
   constructor(options: WebDisplayOptions) {
     this.host = options.host;
@@ -59,6 +74,12 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     this.onButtonRelease = options.onButtonRelease;
     this.onTextInput = options.onTextInput || (() => {});
     this.app = new Koa();
+    this.app.use(async (ctx, next) => {
+      await next();
+      if (ctx.path === "/" || ctx.path === "/index.html" || ctx.path === "/hand-games-panel.js") {
+        ctx.set("Cache-Control", "no-store, max-age=0");
+      }
+    });
     const password = process.env.WHISPLAY_WEB_PASSWORD;
     const auth = password ? createWebAuth(password) : undefined;
     if (auth) this.app.use(auth.middleware);
@@ -67,7 +88,9 @@ export class WebDisplayServer implements WebAudioBridgeServer {
 
     const staticRoot = this.resolveWebRoot();
     this.registerRoutes(staticRoot);
-    this.app.use(bodyParser({ jsonLimit: "128kb" }));
+    const parseDefaultBody = bodyParser({jsonLimit:"128kb"}) as unknown as Koa.Middleware;
+    const parseMemoryBody = bodyParser({jsonLimit:"2mb"}) as unknown as Koa.Middleware;
+    this.app.use((ctx, next) => (ctx.path.startsWith("/api/memory/turns/") ? parseMemoryBody : parseDefaultBody)(ctx, next));
     this.app.use(this.router.routes());
     this.app.use(this.router.allowedMethods());
     this.app.use(serve(staticRoot));
@@ -80,6 +103,7 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     });
     this.wsServer.on("connection", (socket) => {
       this.wsClients.add(socket);
+      if (webDisplayIsPrivate()) socket.send(JSON.stringify(speechVisualSnapshot()));
       if (this.currentStatus) {
         socket.send(JSON.stringify({ type: "state", payload: this.buildStatePayload() }));
       }
@@ -88,6 +112,17 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       );
       socket.on("close", () => this.wsClients.delete(socket));
       socket.on("error", () => this.wsClients.delete(socket));
+    });
+
+    this.unsubscribeSpeech = onSpeechVisual(event => {
+      if (webDisplayIsPrivate()) this.broadcastToWebClients(JSON.stringify(event));
+    });
+    this.unsubscribeTravel = onTravelMap(url => {
+      if (webDisplayIsPrivate()) this.broadcastToWebClients(JSON.stringify({ type: "travel_map", url }));
+    });
+    this.unsubscribeSimulation = onSimulation(event => {if(webDisplayIsPrivate())this.broadcastToWebClients(JSON.stringify({type:"simulation",event}));});
+    this.unsubscribeChat = onArchiveChanged(action => {
+      if (webDisplayIsPrivate()) this.broadcastToWebClients(JSON.stringify({type:"chat_changed", reset:action !== "save", transient:action === "private"}));
     });
 
     // Register this server with the web-audio bridge so it can send commands
@@ -131,6 +166,10 @@ export class WebDisplayServer implements WebAudioBridgeServer {
   }
 
   close(): void {
+    this.unsubscribeChat?.();
+    this.unsubscribeSpeech?.();
+    this.unsubscribeTravel?.();
+    this.unsubscribeSimulation?.();
     webAudioBridge.setServer(null);
     this.wsServer?.close();
     this.wsServer = null;
@@ -158,6 +197,23 @@ export class WebDisplayServer implements WebAudioBridgeServer {
   }
 
   private registerRoutes(staticRoot: string): void {
+    registerDocumentRoutes(this.router);
+    registerHandGamesRoutes(this.router);
+    registerTravelRoutes(this.router);
+    registerSimulationRoutes(this.router);
+    registerGmailNotificationRoutes(this.router);
+    registerMemoryRoutes(this.router);
+    this.router.get("/api/features/:feature/files/:file", async ctx => {
+      if (!webDisplayIsPrivate()) { ctx.status = 403; return; }
+      try {
+        const body = await featureStore.readArtifact(ctx.params.feature, ctx.params.file);
+        ctx.set("Cache-Control", "no-store");
+        ctx.set("Content-Security-Policy", "sandbox; default-src 'none'");
+        ctx.set("X-Content-Type-Options", "nosniff");
+        ctx.attachment(ctx.params.file); ctx.type = "application/octet-stream";
+        ctx.body = Buffer.from(body, "utf8");
+      } catch { ctx.status = 404; }
+    });
     this.router.get("/", (ctx) => {
       ctx.set("Cache-Control", "no-store");
       ctx.type = "text/html";
@@ -306,6 +362,7 @@ export class WebDisplayServer implements WebAudioBridgeServer {
 
     return {
       ready: true,
+      document_artifact: this.currentStatus.document_artifact,
       status: this.currentStatus.status,
       emoji: this.currentStatus.emoji,
       text: this.currentStatus.text,

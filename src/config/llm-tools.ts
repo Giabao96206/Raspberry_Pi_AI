@@ -1,3 +1,4 @@
+import { addArchiveTools } from "../memory/tools";
 import { LLMTool, ToolReturnTag } from "../type";
 import { cloneDeep } from "lodash";
 import { transformToGeminiType } from "../utils";
@@ -12,7 +13,14 @@ import { addSystemTools } from "./system-tools";
 import { addRemoteFileTools } from "./remote-file-tools";
 import { addRemotePcTools } from "./remote-pc-tools";
 import { addDeviceFeatureTools } from "./device-features";
+import { addGeneratedFeatureTools } from "./generated-feature-tools";
+import { addDocumentTools } from "./document-tools";
+import { addHandGamesTools } from "./hand-games-tools";
+import { addTravelTools } from "./travel-tools";
+import { addSimulationTools } from "./simulation-tools";
+import { addGmailNotificationTools } from "./gmail-notification-tools";
 import { addReminderTools } from "./reminder-tools";
+import { addZaloTools } from "./zalo-tools";
 import { addGmailTool } from "../cloud-api/gmail-read";
 import { pluginRegistry } from "../plugin";
 
@@ -63,7 +71,15 @@ addRemotePcTools(pluginTools);
 addRemoteFileTools(pluginTools);
 addReminderTools(pluginTools);
 addGmailTool(pluginTools);
+addZaloTools(pluginTools);
 addDeviceFeatureTools(pluginTools);
+addGeneratedFeatureTools(pluginTools);
+addDocumentTools(pluginTools);
+addHandGamesTools(pluginTools);
+addTravelTools(pluginTools);
+addSimulationTools(pluginTools);
+addGmailNotificationTools(pluginTools);
+addArchiveTools(pluginTools);
 
 // ── Exported aggregated tool lists ──────────────────────────
 export const llmTools: LLMTool[] = [...pluginTools];

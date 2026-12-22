@@ -1,4 +1,4 @@
-import { isGmailReadRequest } from "./gmail-intent";
+import { isGmailReadRequest, isZaloOnlyRequest, mentionsZaloChannel } from "./gmail-intent";
 import { activePersonalUserText } from "../config/local-memory";
 import { foldMemoryText } from "../config/personal-facts";
 import { accessToken, checkGmailSendAccess, gmailAccountUrl, GmailError, gmailGet, sendScope } from "./gmail-read";
@@ -140,7 +140,7 @@ async function deliver(draft: Draft): Promise<string> {
 
 export async function handleGmailSendTurn(
   compose: GmailComposer,
-  { previousExchange, requestedByModel = false }: { previousExchange?: ConversationSource; requestedByModel?: boolean } = {},
+  { previousExchange, requestedByModel = false, deferToPlanner = false }: { previousExchange?: ConversationSource; requestedByModel?: boolean; deferToPlanner?: boolean } = {},
 ): Promise<string | undefined> {
   if (!gmailSendEnabled) return;
   const request = activePersonalUserText();
@@ -150,6 +150,12 @@ export async function handleGmailSendTurn(
   if (pending && pending.expires <= Date.now()) pending = undefined;
   const current = pending;
   const staged = current?.context.draft;
+  // An old draft must not consume a request for another channel. When both
+  // channels are mentioned, let the main model choose using the conversation.
+  if (mentionsZaloChannel(request) && (!requestedByModel || isZaloOnlyRequest(request))) {
+    if (current) current.shortConfirmation = false;
+    return;
+  }
   if (isGmailReadRequest(request)) {
     if (current) current.shortConfirmation = false;
     return; // A read request must never call the composer or create a draft.
@@ -187,6 +193,9 @@ export async function handleGmailSendTurn(
   if (readyToSend(staged) && shortConfirmation.test(words)) {
     return "Bản nháp Gmail vẫn đang chờ. Để gửi, bạn hãy nói “Gửi email này”.";
   }
+  // Another channel has an active task. The main model resolves follow-ups
+  // against that task and can explicitly choose prepareGmailDraft if intended.
+  if (deferToPlanner && !requestedByModel) return;
   const refersToConversation = referenceToConversation.test(words);
   const recipient = recipientOnlyAddress(request, words);
   const forwardsConversation = refersToConversation && /\bgui\b/.test(words) &&

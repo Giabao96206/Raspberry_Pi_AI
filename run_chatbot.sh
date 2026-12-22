@@ -197,9 +197,9 @@ fi
 if [ -s "dist/index.js" ] && command -v node >/dev/null 2>&1; then
   echo "Starting compiled application directly..."
   if [ -n "$card_index" ]; then
-    SOUND_CARD_INDEX=$card_index node dist/index.js
+    SOUND_CARD_INDEX=$card_index node scripts/chatbot-supervisor.cjs
   else
-    node dist/index.js
+    node scripts/chatbot-supervisor.cjs
   fi
 elif [ "$use_npm" = true ]; then
   echo "Using npm to start the application..."

@@ -376,11 +376,31 @@ function formatMs(ms) {
   return min + ":" + (sec < 10 ? "0" : "") + sec;
 }
 
+function updateViraEyes(data) {
+  const face = document.getElementById("viraEyes");
+  if (!face) return;
+  const status = String(data.status || "").toLowerCase();
+  let state = "idle", label = "sẵn sàng";
+  if (["thinking", "recognizing", "searching"].includes(status)) { state = "thinking"; label = "đang suy nghĩ"; }
+  else if (["listening", "wake_listening", "recording"].includes(status)) { state = "listening"; label = "đang lắng nghe"; }
+  else if (["answering", "speaking", "music"].includes(status)) { state = "answering"; label = "đang trả lời"; }
+  else if (status === "sleep" || (status === "idle" && /😴|💤/.test(data.emoji || ""))) { state = "sleep"; label = "đang nghỉ"; }
+  else if (status === "error") { state = "error"; label = "cần chú ý"; }
+  if (face.dataset.state !== state) face.dataset.state = state;
+  const description = "Đôi mắt VIRA: " + label;
+  if (face.getAttribute("aria-label") !== description) face.setAttribute("aria-label", description);
+}
+
 function applyState(data) {
   if (!data || !data.ready) return;
+  if (data.document_artifact) window.dispatchEvent(new CustomEvent('vira-document', { detail: data.document_artifact }));
 
+  window.viraFaceState = {status:data.status,emoji:data.emoji};
+  window.dispatchEvent(new CustomEvent("vira-face-state", {detail:window.viraFaceState}));
+  updateViraEyes(data);
   const status = data.status || "";
-  statusText.textContent = status;
+  window.dispatchEvent(new CustomEvent("vira-chat-state", {detail:{live:status === "music" || Boolean(data.approval_mode)}}));
+  statusText.textContent = ({idle:'Sẵn sàng',sleep:'Đang nghỉ',starting:'Đang kết nối',listening:'Đang nghe',wake_listening:'Đang nghe',recognizing:'Đang nhận diện giọng nói',thinking:'Đang suy nghĩ',answering:'Đang trả lời',speaking:'Đang trả lời',music:'Đang phát nhạc',camera_mode:'Camera đang bật',error:'Cần kiểm tra'})[status] || status;
   emojiText.textContent = data.emoji || "";
   approvalBar.classList.toggle("visible", Boolean(data.approval_mode));
   updateText(data.text || "", data.scroll_sync, data.scroll_speed, data.tool_placeholders, status === "music");
@@ -463,7 +483,7 @@ function connectWebSocket() {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
   const url = `${protocol}://${window.location.host}/ws`;
   ws = new WebSocket(url);
-  ws.addEventListener("open", () => updateTextInputState());
+  ws.addEventListener("open", () => { updateTextInputState(); window.dispatchEvent(new Event("vira-chat-connected")); });
 
   ws.addEventListener("message", (event) => {
     let message = null;
@@ -472,7 +492,21 @@ function connectWebSocket() {
     } catch {
       return;
     }
-    if (message.type === "state") {
+    if (message.type === "speech_visual") {
+      const previous = window.viraSpeechVisual || {phase:"snapshot",turn:null,playback:null};
+      if (message.phase === "snapshot") window.viraSpeechVisual = message;
+      else if (["clear","stop"].includes(message.phase)) window.viraSpeechVisual = {phase:"snapshot",turn:null,playback:null};
+      else if (message.phase === "turn") window.viraSpeechVisual = {...previous,phase:"snapshot",turn:message.turn};
+      else if (message.phase === "start") window.viraSpeechVisual = {phase:"snapshot",turn:message.turn||previous.turn,playback:message};
+      else if (message.phase === "end") window.viraSpeechVisual = {...previous,phase:"snapshot",playback:previous.playback?.id===message.id?null:previous.playback};
+      window.dispatchEvent(new CustomEvent("vira-speech-visual", {detail:message}));
+    } else if (message.type === "simulation") {
+      window.dispatchEvent(new CustomEvent("vira-simulation",{detail:message.event}));
+    } else if (message.type === "travel_map") {
+      window.dispatchEvent(new CustomEvent("vira-travel-map", {detail:{url:message.url}}));
+    } else if (message.type === "chat_changed") {
+      window.dispatchEvent(new CustomEvent("vira-chat-changed", {detail:{reset:message.reset,transient:message.transient}}));
+    } else if (message.type === "state") {
       applyState(message.payload);
     } else if (message.type === "start_record") {
       startWebAudioRecording();
@@ -492,7 +526,11 @@ function connectWebSocket() {
   });
 
   ws.addEventListener("close", () => {
+    window.viraFaceState = {status:"offline",emoji:""};
+    window.dispatchEvent(new CustomEvent("vira-face-state", {detail:window.viraFaceState}));
     updateTextInputState();
+    stopWebAudio();
+    window.dispatchEvent(new CustomEvent("vira-speech-visual", {detail:{phase:"clear"}}));
     stopCameraFeed();
     reconnectTimer = setTimeout(connectWebSocket, 1000);
   });
@@ -525,6 +563,10 @@ const release = () => {
   setPressed(false);
   sendButton("release");
 };
+
+window.addEventListener("vira-face-button", event => {
+  if (event.detail === "press") press(); else release();
+});
 
 btn.addEventListener("pointerdown", (event) => {
   event.preventDefault();
@@ -684,12 +726,14 @@ function refreshWebAudioCard() {
 
 let audioCtx = null;
 let currentAudioSource = null;
+let currentAudioAnalyser = null;
 let audioQueue = [];
 let isProcessingAudio = false;
 let playbackFallbackTimer = null;
 let currentPlayId = null;
 let currentAudioResolver = null;
 let audioPlaybackGeneration = 0;
+window.viraAudioEnergy = () => 0;
 
 function ensureAudioContext() {
   if (!audioCtx || audioCtx.state === "closed") {
@@ -708,6 +752,8 @@ function sendPlayComplete(playId) {
 
 // Stop the current source WITHOUT sending play_complete (internal use).
 function stopWebAudioSilent() {
+  window.viraAudioEnergy = () => 0;
+  if (currentAudioAnalyser) { try { currentAudioAnalyser.disconnect(); } catch {} currentAudioAnalyser = null; }
   if (playbackFallbackTimer) {
     clearTimeout(playbackFallbackTimer);
     playbackFallbackTimer = null;
@@ -746,6 +792,8 @@ function playWebAudioItem(base64Data, _format, duration, playId) {
     const finish = (notifyServer) => {
       if (finished) return;
       finished = true;
+      window.viraAudioEnergy = () => 0;
+      if (currentAudioAnalyser) { try { currentAudioAnalyser.disconnect(); } catch {} currentAudioAnalyser = null; }
       if (currentAudioResolver === cancelPlayback) {
         currentAudioResolver = null;
       }
@@ -783,7 +831,15 @@ function playWebAudioItem(base64Data, _format, duration, playId) {
       stopWebAudioSilent();
       currentAudioSource = ctx.createBufferSource();
       currentAudioSource.buffer = decoded;
-      currentAudioSource.connect(ctx.destination);
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 256; currentAudioAnalyser = analyser;
+      const waveform = new Float32Array(analyser.fftSize);
+      currentAudioSource.connect(analyser); analyser.connect(ctx.destination);
+      window.viraAudioEnergy = () => {
+        if (ctx.state !== "running") return 0;
+        analyser.getFloatTimeDomainData(waveform);
+        let sum=0;for(const value of waveform)sum+=value*value;
+        const rms=Math.sqrt(sum/waveform.length);return rms<.008?0:Math.min(1,Math.sqrt(rms/.25));
+      };
 
       const onFinished = () => {
         finish(true);
@@ -907,14 +963,23 @@ const textSendBtn = document.getElementById("textSendBtn");
 function updateTextInputState() {
   textInput.disabled = false;
   textSendBtn.disabled = !ws || ws.readyState !== WebSocket.OPEN;
+  if (typeof window !== "undefined") {
+    window.viraInputConnected = !textSendBtn.disabled;
+    window.dispatchEvent(new Event("vira-input-availability"));
+  }
 }
 
-function sendTextInput() {
-  const text = (textInput.value || "").trim();
-  if (!text) return;
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+function submitChatText(value) {
+  const text = (value || "").trim();
+  if (!text || !ws || ws.readyState !== WebSocket.OPEN) return false;
   ws.send(JSON.stringify({ type: "text_input", text }));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("vira-chat-sent", {detail:{text}}));
+  return true;
+}
+function sendTextInput() {
+  if (!submitChatText(textInput.value)) return;
   textInput.value = "";
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("vira-draft-cleared"));
   textInput.focus();
 }
 

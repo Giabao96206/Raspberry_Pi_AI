@@ -6,6 +6,19 @@ from python.motion_sequence import MotionSequence, validate_steps
 from python import robot_nav
 
 class PlanTests(unittest.TestCase):
+    def test_forward_three_right_forward_three_stops_only_at_step_boundaries_and_completion(self):
+        plan = MotionSequence(validate_steps([
+            {'action': 'forward', 'seconds': 3}, {'action': 'right'},
+            {'action': 'forward', 'seconds': 3},
+        ]))
+        commands = []
+        for i in range(100):
+            command = plan.tick(i / 10)
+            if not commands or command != commands[-1]: commands.append(command)
+            if plan.state == 'completed': break
+        self.assertEqual(commands, ['F', 'S', 'R', 'S', 'F', 'S'])
+        self.assertEqual(plan.state, 'completed')
+        self.assertEqual([step['seconds'] for step in plan.steps], [3, 1, 3])
     def test_requested_timing_and_estimated_angle_compose_without_fixed_phrase(self):
         steps = validate_steps([{'action':'forward','seconds':5},{'action':'right'}])
         self.assertEqual(steps[0]['seconds'],5)
@@ -66,6 +79,73 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):self.start()
         self.n.stop();self.assertEqual(self.commands[-1],'S');self.assertEqual(self.n.motion_plan.state,'stopped')
         self.n._motion_sequence_step();self.assertEqual(self.commands[-1],'S')
+
+    def test_owner_disabled_distance_threshold_allows_forward_at_169mm(self):
+        n = self.n
+        n.obstacle_stop_mm = 180
+        n.motion_distance_stop_enabled = False
+        n.distance_mm = 169
+        n._fresh_vision = lambda: {'frame_at': self.now, 'center_blocked': False}
+        n._obstacle_reason = lambda: robot_nav.RobotNavigation._obstacle_reason(n)
+        self.start(); n._motion_sequence_step()
+        self.assertEqual(self.commands[-1], 'F')
+        # Disabling the proximity threshold does not treat invalid ranging as clear.
+        n.distance_mm = 8190; self.now += .1; n._motion_sequence_step()
+        self.assertEqual((n.motion_plan.state, self.commands[-1]), ('blocked', 'S'))
+
+    def test_no_return_measurements_stop_an_active_plan_and_never_resume_it(self):
+        for invalid in (8190, 8191, None):
+            self.n.mode = 'idle'; self.n.distance_mm = 500
+            self.start(); self.n._motion_sequence_step(); self.assertEqual(self.commands[-1], 'F')
+            self.n.distance_mm = invalid; self.now += .1; self.n._motion_sequence_step()
+            self.assertEqual(self.n.motion_plan.state, 'blocked')
+            self.assertEqual(self.commands[-1], 'S')
+            self.n.distance_mm = 500; self.n._motion_sequence_step()
+            self.assertEqual(self.commands[-1], 'S', 'A recovered sensor must not silently restart the remaining motion')
+
+    def test_sensor_optional_completes_full_sequence_with_absent_invalid_or_close_range(self):
+        n = self.n
+        n.motion_require_distance = False
+        n.motion_distance_stop_enabled = True  # The sensor opt-out also skips proximity checks.
+        n.obstacle_stop_mm = 180
+        n._fresh_vision = lambda: {'frame_at': self.now, 'center_blocked': False}
+        n._obstacle_reason = lambda: robot_nav.RobotNavigation._obstacle_reason(n)
+        for available, distance in [(False, None), (True, None), (True, 8190), (True, 8191), (True, 50)]:
+            with self.subTest(available=available, distance=distance):
+                n.mode = 'idle'; n.tof.available = available; n.distance_mm = distance
+                self.commands.clear()
+                n.start_motion_sequence([
+                    {'action': 'forward', 'seconds': 3},
+                    {'action': 'right', 'degrees': 90},
+                    {'action': 'forward', 'seconds': 2},
+                ])
+                for _ in range(90):
+                    n._motion_sequence_step()
+                    if n.motion_plan.state != 'running': break
+                    self.now += .1
+                self.assertEqual(n.motion_plan.state, 'completed')
+                self.assertEqual((n.mode, self.commands[-1]), ('idle', 'S'))
+                changes = [cmd for i, cmd in enumerate(self.commands) if not i or cmd != self.commands[i-1]]
+                self.assertEqual(changes, ['S', 'F', 'S', 'R', 'S', 'F', 'S'])
+
+    def test_sensor_optional_still_stops_on_camera_obstacles_and_missing_frames(self):
+        n = self.n; n.motion_require_distance = False
+        n.tof.available = False; n.distance_mm = None
+        self.start(); n._motion_sequence_step(); self.assertEqual(self.commands[-1], 'F')
+        self.obstacle = 'camera AI: person'; self.now += .1; n._motion_sequence_step()
+        self.assertEqual((n.motion_plan.state, self.commands[-1]), ('blocked', 'S'))
+        self.assertEqual(n.motion_plan.reason, 'camera AI: person')
+        n.mode = 'idle'; self.obstacle = ''; n.vision.available = True
+        n._obstacle_reason = lambda: ('', {'frame_at': 0})
+        self.start(); n._motion_sequence_step(); self.assertEqual(self.commands[-1], 'S')
+        self.now += 3.1; n._motion_sequence_step()
+        self.assertEqual(n.motion_plan.reason, 'No fresh camera obstacle frame')
+
+    def test_default_still_rejects_unavailable_sensor_before_acceptance(self):
+        self.n.tof.available = False
+        with self.assertRaisesRegex(RuntimeError, 'working VL53L0X'):
+            self.start()
+        self.assertEqual(self.commands, [])
 
     def test_initial_sensor_readiness_wait_is_stationary_and_bounded(self):
         self.start();self.n.distance_mm=None

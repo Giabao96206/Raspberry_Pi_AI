@@ -8,6 +8,21 @@ from python import robot_nav
 
 
 class AvoidanceTest(unittest.TestCase):
+    def test_manual_threshold_can_be_disabled_without_disabling_navigation_or_camera(self):
+        self.nav.mode = 'motion_sequence'
+        self.nav.motion_distance_stop_enabled = False
+        self.assertEqual(self.nav._obstacle_reason()[0], '')
+        self.camera_blocked = True
+        self.assertIn('camera AI', self.nav._obstacle_reason()[0])
+        self.camera_blocked = False
+        self.nav.mode = 'mapping'
+        self.assertIn('distance sensor', self.nav._obstacle_reason()[0])
+        self.nav.mode = 'navigating'
+        self.assertIn('distance sensor', self.nav._obstacle_reason()[0])
+        self.nav.mode = 'motion_sequence'
+        self.nav.motion_distance_stop_enabled = True
+        self.assertIn('distance sensor', self.nav._obstacle_reason()[0])
+
     def setUp(self):
         self.now = 100.0
         self.frame_at = self.now

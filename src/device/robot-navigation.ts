@@ -24,6 +24,7 @@ export class RobotNavigationService {
   private pending = new Map<number, PendingRequest>();
   private sequence = 0;
   private motionActive = false;
+  private activityActive = false;
   private motionPending = 0;
   private motionGeneration = 0;
   private starting: Promise<void> | null = null;
@@ -120,7 +121,10 @@ export class RobotNavigationService {
     clearTimeout(request.timer);
     if (response.ok) {
       const mode = response.result?.status?.mode ?? response.result?.mode;
-      if (typeof mode === "string") this.motionActive = mode === "motion_sequence";
+      if (typeof mode === "string") {
+        this.motionActive = mode === "motion_sequence";
+        this.activityActive = ["mapping", "navigating", "motion_sequence"].includes(mode);
+      }
       request.resolve(response.result);
     } else request.reject(new Error(response.error || "Robot command failed"));
     return false;
@@ -139,6 +143,7 @@ export class RobotNavigationService {
 
   private failAll(error: Error): void {
     this.motionActive = false;
+    this.activityActive = false;
     this.motionGeneration++;
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
@@ -203,6 +208,10 @@ export class RobotNavigationService {
 
   getStatus(): Promise<any> {
     return this.request("status");
+  }
+
+  hasActiveActivity(): boolean {
+    return this.activityActive || this.motionPending > 0;
   }
 
   getMap(): Promise<any> {

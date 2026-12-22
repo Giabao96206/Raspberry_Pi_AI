@@ -9,6 +9,10 @@ import time
 from contextlib import contextmanager
 
 
+def valid_distance_mm(value):
+    return type(value) is int and 0 < value < 8190
+
+
 @contextmanager
 def shared_i2c_lock():
     bus = os.getenv("ROBOT_I2C_BUS", "1")
@@ -36,6 +40,7 @@ class Vl53l0x:
         self.enabled = os.getenv("ROBOT_VL53L0X_ENABLED", "true").lower() in ("true", "1", "yes")
         self.last_connect_attempt = 0.0
         self.observed_at = 0.0
+        self.raw_mm = None
         bus = os.getenv("ROBOT_I2C_BUS", "1")
         if bus != "1":
             self.enabled = False
@@ -72,6 +77,7 @@ class Vl53l0x:
             self.available = True
             self.error = ""
         except Exception as error:
+            self.raw_mm = None
             self.available = False
             self.sensor = None
             self.error = str(error)
@@ -83,8 +89,14 @@ class Vl53l0x:
                 raise ValueError("Different sensor owner")
             data = json.loads(self.cache.read_text())
             value, timestamp = data.get("mm"), data.get("at", 0)
-            if type(value) is not int or not 0 < value < 8191 or not 0 <= time.time() - timestamp < 1.5:
+            if not 0 <= time.time() - timestamp < 1.5:
                 raise ValueError("Stale or invalid sensor sample")
+            raw = data.get("raw_mm", value)
+            self.raw_mm = raw if type(raw) is int else None
+            if not valid_distance_mm(value):
+                self.available = False
+                self.error = f"Invalid VL53L0X measurement ({self.raw_mm} mm); no usable distance" if self.raw_mm is not None else "No valid shared distance measurement"
+                return None
             self.observed_at = timestamp
             self.available = True
             self.error = ""
@@ -99,7 +111,7 @@ class Vl53l0x:
         try:
             with tempfile.NamedTemporaryFile(mode="w", dir=self.cache.parent, prefix=".vira-distance-", delete=False) as file:
                 temporary = file.name
-                json.dump({"mm": value, "at": self.observed_at}, file)
+                json.dump({"mm": value, "at": self.observed_at, "raw_mm": self.raw_mm, "error": self.error}, file)
             os.replace(temporary, self.cache)
         except OSError:
             try:
@@ -125,10 +137,18 @@ class Vl53l0x:
         try:
             with shared_i2c_lock():
                 value = int(self.sensor.range)
-            value = value if 0 < value < 8191 else None
+            self.raw_mm = value
+            # 8190/8191 are failed/no-return measurements, not 8.19 m clearance.
+            if not valid_distance_mm(value):
+                self.error = f"Invalid VL53L0X measurement ({value} mm); no usable distance"
+                value = None
+            else:
+                self.available = True
+                self.error = ""
             self._publish(value)
             return value
         except Exception as error:
+            self.raw_mm = None
             self.available = False
             self.sensor = None
             self.error = str(error)
@@ -138,6 +158,7 @@ class Vl53l0x:
     def close(self):
         if self.lease is not None:
             try:
+                self.raw_mm = None
                 self._publish(None)
                 if self.i2c is not None:
                     try:

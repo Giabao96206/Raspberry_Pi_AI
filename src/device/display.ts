@@ -1,3 +1,4 @@
+import { runShutdownTasks } from "../core/shutdown";
 import { exec } from "child_process";
 import { existsSync } from "fs";
 import { resolve } from "path";
@@ -15,6 +16,7 @@ const DOUBLE_CLICK_WINDOW_MS = 800;
 const DOUBLE_CLICK_MAX_PRESS_MS = 350;
 
 export interface Status {
+  document_artifact?: { id: string; title: string; revision?: number };
   status: string;
   emoji: string;
   text: string;
@@ -666,11 +668,16 @@ function cleanup() {
 
 // kill the Python process on exit signals
 process.on("exit", cleanup);
+let shuttingDown = false;
 ["SIGINT", "SIGTERM"].forEach((signal) => {
   process.on(signal, () => {
+    if (shuttingDown) { process.exit(0); return; }
+    shuttingDown = true;
     console.log(`Received ${signal}, exiting...`);
     cleanup();
-    process.exit(0);
+    // Let audio, UART, wake-word and generated-feature signal handlers run
+    // before exiting. The supervisor waits for this process and reaps its group.
+    void runShutdownTasks().finally(() => process.exit(0));
   });
 });
 process.on("uncaughtException", (err) => {

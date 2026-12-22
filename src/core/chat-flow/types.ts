@@ -2,6 +2,7 @@ import { StreamResponser } from "../StreamResponsor";
 import type { WhisplayIMApprovalRequest } from "../../device/im-bridge";
 import type { SystemActionRequest } from "../../config/system-tools";
 import type { TaskEvent } from "../device-tasks";
+import type { GmailNotificationContext } from "./gmail-notification";
 
 export type FlowName =
   | "sleep"
@@ -51,6 +52,8 @@ export interface ChatFlowContext {
   handleDeviceTaskReply?: (text: string) => boolean;
   cancelDeviceTaskEvent?: () => void;
   pendingGmailMessageId?: string;
+  pendingGmailNotificationReply?: string;
+  gmailNotificationContext?: GmailNotificationContext;
   handleGmailNotificationReply?: (text: string) => boolean;
   cancelGmailNotification?: () => void;
   currentExternalEmoji: string;

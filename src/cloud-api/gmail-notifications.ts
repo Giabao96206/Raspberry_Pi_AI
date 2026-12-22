@@ -6,6 +6,7 @@ import { gmailAccountUrl, gmailGet, GmailError } from "./gmail-read";
 import { memoryDir } from "../utils/dir";
 import { webDisplayIsPrivate } from "../device/web-auth";
 import { foldMemoryText, isGuestMessage } from "../config/personal-facts";
+import { gmailNotificationSettings } from "./gmail-notification-settings";
 
 type State = { version: 1; account: string; historyId: string; pending: string[]; seen: string[] };
 type Request = <T>(url: URL, signal: AbortSignal) => Promise<T>;
@@ -127,7 +128,18 @@ export function gmailConsent(text: string): GmailConsent {
 }
 
 export function startGmailNotifications(canNotify: () => boolean, announce: (id: string) => void): () => void {
-  if (process.env.GMAIL_NOTIFICATIONS_ENABLED !== "true" || process.env.GMAIL_ENABLED === "false") return () => {};
+  let stop = () => {};
+  const refresh = () => {
+    stop();
+    stop = gmailNotificationSettings.enabled() && process.env.GMAIL_ENABLED !== "false"
+      ? runGmailNotifications(canNotify, announce) : () => {};
+  };
+  const unsubscribe = gmailNotificationSettings.subscribe(refresh);
+  refresh();
+  return () => { unsubscribe(); stop(); };
+}
+
+function runGmailNotifications(canNotify: () => boolean, announce: (id: string) => void): () => void {
   const seconds = (value: string | undefined, fallback: number, min: number, max: number) => {
     const number = Number(value || fallback);
     return (Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback) * 1000;

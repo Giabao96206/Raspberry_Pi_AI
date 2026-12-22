@@ -1,0 +1,6 @@
+requests>=2.28,<3
+beautifulsoup4>=4.11,<5
+Pillow
+numpy
+opencv-python-headless
+# System tools: poppler-utils (pdftotext/pdftoppm), tesseract-ocr + vie/eng data.

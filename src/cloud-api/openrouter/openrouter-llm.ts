@@ -16,7 +16,7 @@ import {
   ChatWithLLMStreamFunction,
   SummaryTextWithLLMFunction,
 } from "../interface";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import {
   consumePendingCapturedImgForChat,
   hasPendingCapturedImgForChat,
@@ -121,10 +121,7 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
   const promise = new Promise<void>((resolve) => {
     endResolve = resolve;
   }).finally(() => {
-    fs.writeFileSync(
-      path.join(chatHistoryDir, chatHistoryFileName),
-      JSON.stringify(messages, null, 2),
-    );
+    writeChatHistorySnapshot(chatHistoryFileName, messages);
   });
   messages.push(...inputMessages);
   // Trim messages to max length (keep first system prompt + last N messages)

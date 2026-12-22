@@ -14,6 +14,7 @@ class FakePush {
 }
 const load=Module._load;
 Module._load=function(id,parent,main){
+ if(parent?.filename.endsWith('/cloud-api/gmail-notification-settings.js') && id==='../utils/dir')return {memoryDir:directory};
  if(parent?.filename.endsWith('/cloud-api/gmail-notifications.js')){
   if(id==='./gmail-pubsub')return {gmailPubSubConfig:()=>({}),GmailStreamingPull:FakePush};
   if(id==='./gmail-read')return {GmailError,gmailAccountUrl:'https://gmail.googleapis.com/gmail/v1/users/me',gmailGet:(...args)=>liveRequest(...args)};
@@ -140,4 +141,21 @@ test('push syncs immediately, coalesces events with a trailing pass, and fallbac
  t.mock.timers.tick(31000);await tick();assert.deepEqual(announced,['first-push','second-push']);assert.equal(profiles(),3);
  pushAvailable=false;service.cursor='400';service.ids.push('fallback-new');t.mock.timers.tick(31000);await tick();
  assert(profiles()>3);assert(announced.includes('fallback-new'));
+});
+
+test('live preference stops polling and can enable a monitor initially disabled',async t=>{
+ t.mock.timers.enable({apis:['setInterval','Date']});
+ const prefs=require('../dist/cloud-api/gmail-notification-settings').gmailNotificationSettings;
+ const previous=prefs.override;const env=process.env.GMAIL_NOTIFICATIONS_ENABLED;
+ process.env.GMAIL_NOTIFICATIONS_ENABLED='false';prefs.override=undefined;
+ const service=api();liveRequest=service.request;privateWeb=true;let notices=[];
+ const stop=startGmailNotifications(()=>true,id=>notices.push(id));
+ t.after(()=>{stop();prefs.override=previous;t.mock.timers.reset();if(env===undefined)delete process.env.GMAIL_NOTIFICATIONS_ENABLED;else process.env.GMAIL_NOTIFICATIONS_ENABLED=env;});
+ t.mock.timers.tick(60000);await tick();assert.equal(service.requests.length,0);
+ prefs.setEnabled(true);t.mock.timers.tick(3000);await tick();assert(service.requests.length>0);
+ prefs.setEnabled(false);const count=service.requests.length;
+ t.mock.timers.tick(60000);await tick();assert.equal(service.requests.length,count);assert.deepEqual(notices,[]);
+ prefs.setEnabled(true);t.mock.timers.tick(3000);await tick();assert(service.requests.length>count);
+ stop();prefs.setEnabled(false);prefs.setEnabled(true);const stopped=service.requests.length;
+ t.mock.timers.tick(60000);await tick();assert.equal(service.requests.length,stopped,'disposed scheduler cannot restart via preferences');
 });

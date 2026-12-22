@@ -37,6 +37,7 @@ stub('../dist/utils/dir',{dataDir:directory,cameraFeedDir:directory,robotKeyfram
 stub('../dist/utils/image',{getImageMimeType:()=>''});
 stub('../dist/device/robot-navigation',{robotNavigationService:{}});
 stub('../dist/device/web-audio-bridge',{webAudioBridge:{setServer(){}}});
+stub('../dist/features/store',{featureStore:{readArtifact:async(name,file)=>{if(name!=='test-feature'||file!=='chart.svg')throw new Error('invalid');return '<svg><script>alert(1)</script></svg>';}}});
 let failed=false;
 stub('../dist/device/web-environment',{EnvironmentWebReader,environmentWebReader:{snapshot:async()=>failed?{ok:false,error:'Sensor unavailable'}:{ok:true,reading:{temperature_c:29.5,pressure_hpa:1014.33,altitude_estimate_m:-9,sea_level_reference_hpa:1013.25,at:Date.now()}}}});
 test('environment endpoint requires the same login and returns no-store measurements or explicit failure',async()=>{
@@ -48,5 +49,12 @@ test('environment endpoint requires the same login and returns no-store measurem
   const headers={Authorization:'Basic '+Buffer.from('whisplay:test-only').toString('base64')};
   const response=await fetch(address,{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const v=await response.json();assert.equal(v.temperature_c,29.5);assert.equal(v.altitude_estimate_m,-9);assert.equal(v.update_interval_ms,5000);
   failed=true;const failure=await fetch(address,{headers});assert.equal(failure.status,503);assert.equal((await failure.json()).ok,false);
+  const artifact=address.replace('/api/environment','/api/features/test-feature/files/chart.svg');
+  assert.equal((await fetch(artifact)).status,401);
+  const download=await fetch(artifact,{headers});assert.equal(download.status,200);
+  assert.match(download.headers.get('content-disposition'),/^attachment/);
+  assert.equal(download.headers.get('content-security-policy'),"sandbox; default-src 'none'");
+  assert.equal(download.headers.get('x-content-type-options'),'nosniff');
+  assert.match(download.headers.get('content-type'),/application\/octet-stream/);
  }finally{web.close();if(old===undefined)delete process.env.WHISPLAY_WEB_PASSWORD;else process.env.WHISPLAY_WEB_PASSWORD=old;}
 });

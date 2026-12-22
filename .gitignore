@@ -26,6 +26,15 @@ __pycache__
 *.backup
 # Credentials must remain local; templates are tracked separately
 .env.*.local
+.vira-dist-*/
+.vira-supervisor.lock
 gmail-client.json
 gmail-token.json
 gmail-pubsub-credentials.json
+google-documents-credentials.json
+
+# Zalo Web PC session and credentials
+remote/zalo-agent/config.json
+remote/zalo-agent/profile/
+remote/zalo-agent/jobs/
+remote/zalo-agent/browsers/

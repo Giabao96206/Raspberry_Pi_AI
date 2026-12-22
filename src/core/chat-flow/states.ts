@@ -1,4 +1,8 @@
-import { runGmailNotification } from "./gmail-notification";
+import { beginSpeechTurn, updateSpeechTurn, endSpeechTurn } from "../../device/speech-visual";
+import { archiveEnabled, trackArchiveTurn } from "../../memory/archive";
+import { isGuestMessage } from "../../config/personal-facts";
+import { withZaloTurn } from "../../config/zalo-tools";
+import { resumeGmailNotification, runGmailNotification } from "./gmail-notification";
 import { runSystemConfirmation } from "./system-confirmation";
 import { withSystemTurn } from "../../config/system-tools";
 import { withDeviceTurn } from "../../config/device-features";
@@ -322,6 +326,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
   },
   answer: (ctx: ChatFlowContext) => {
+    if (resumeGmailNotification(ctx)) return;
     ctx.enterMusicAfterAnswer = false;
     ctx.musicDisplayText = "";
     ctx.resetToolCallDisplay();
@@ -382,6 +387,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     let llmResponseText = "";
     let mailTurn = false;
     const userText = ctx.asrText;
+    const speechTurnId = beginSpeechTurn(userText);
+    const archiveTurn = trackArchiveTurn(userText, () => currentAnswerId === ctx.answerId && ctx.currentFlowName === "answer", isGuestMessage(userText));
     const now = Date.now();
     const previous = ctx.lastUserRequest;
     const previousUserText = previous && now - previous.at < 120_000 ? previous.text : "";
@@ -391,6 +398,8 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     const trackingPartial = (text: string): void => {
       if (!isCurrentAnswer()) return;
       llmResponseText += text;
+      updateSpeechTurn(speechTurnId, llmResponseText);
+      archiveTurn.append(text);
       partial(text);
       ctx.updateAnswerDisplayText(llmResponseText);
     };
@@ -403,7 +412,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     Promise.all([
       [() => Promise.resolve().then(() => ""), getSystemPromptWithKnowledge]
       [enableRAG ? 1 : 0](userText),
-      Promise.resolve().then(() => prepareMemoryPrompt(userText)),
+      Promise.resolve().then(() => prepareMemoryPrompt(userText, archiveTurn.id)),
     ])
       .then(([res, memoryPrompt]: [string, string]) => {
         if (!isCurrentAnswer()) {
@@ -452,12 +461,16 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
         withMemoryTurn(userText, isCurrentAnswer, () => withDeviceTurn(isCurrentAnswer, () => withSystemTurn(
           () => currentAnswerId === ctx.answerId && ["answer", "system_confirmation"].includes(ctx.currentFlowName),
           request => { ctx.pendingSystemAction = request; },
-          () => chatWithLLMStream(
+          () => withZaloTurn(isCurrentAnswer, () => chatWithLLMStream(
           prompt,
           trackingPartial,
           () => {
             if (isCurrentAnswer()) {
               endPartial();
+              if (archiveEnabled()) {
+                void archiveTurn.finish().catch(() => console.warn("[Memory] USB archive write failed")).finally(resolveLlmDone);
+                return;
+              }
               if (!mailTurn) autoSaveExchange(userText, llmResponseText);
             }
             resolveLlmDone();
@@ -467,7 +480,9 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
             ctx.partialThinkingCallback(partialThinking),
           (functionName: string, result?: string) => {
             if (!isCurrentAnswer()) return;
-            if (functionName === gmailToolName || functionName === gmailSendName || ["readRemoteFile", "writeRemoteFile", "editRemoteFile", "deleteRemoteFile", "requestRemoteTerminal", "getRemotePCJob"].includes(functionName)) mailTurn = true;
+            if ((functionName === gmailToolName || functionName === gmailSendName || /Zalo/.test(functionName)) &&
+                (result?.startsWith("[success]") || result?.startsWith("[response]"))) archiveTurn.private();
+            if (functionName === gmailToolName || functionName === gmailSendName || ["readRemoteFile", "writeRemoteFile", "editRemoteFile", "deleteRemoteFile", "requestRemoteTerminal", "getRemotePCJob", "developGeneratedFeature", "runGeneratedFeature", "getGeneratedFeatureJob", "requestLocalSystemCommand", "prepareZaloMessage", "searchZaloContacts", "sendZaloMessage", "getZaloJob", "readZaloConversation", "listUnreadZalo", "findZaloUserByPhone", "getZaloProfile", "requestZaloFriend", "blockZaloUser"].includes(functionName)) mailTurn = true;
             if (
               functionName === "endConversation" &&
               result?.startsWith("[success]")
@@ -518,7 +533,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
               ctx.finishToolCallDisplay(functionName);
             }
           },
-        ))), previousUserText).catch((error) => {
+        )))), previousUserText).catch((error) => {
           console.error("[answer] LLM stream failed:", error);
           if (isCurrentAnswer()) {
             endPartial();
@@ -528,12 +543,14 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       })
       .catch((error) => {
         console.error("[answer] Failed to prepare prompt:", error);
+        endSpeechTurn(speechTurnId);
         if (currentAnswerId === ctx.answerId) {
           resolveLlmDone();
           ctx.transitionTo("sleep");
         }
       });
     llmDonePromise.then(() => getPlayEndPromise()).then(() => {
+      endSpeechTurn(speechTurnId);
       if (isCurrentAnswer()) {
         clearPendingCapturedImgForChat();
         display({ image_icon_visible: false });

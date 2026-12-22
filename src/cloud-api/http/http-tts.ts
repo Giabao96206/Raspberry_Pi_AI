@@ -1,3 +1,4 @@
+import { getTtsTunnel } from "../../device/tts-tunnel";
 import { TTSResult } from "../../type";
 import { proxyFetch } from "../proxy-fetch";
 import { normalizeVietnameseNumbers } from "../../utils/vietnamese-numbers";
@@ -51,7 +52,7 @@ export function createHttpTTS(env: Record<string, string | undefined>) {
     const input = purifyTextForTTS(source);
     if (!input) return { duration: 0 };
     if (!endpoint) {
-      console.error("[HTTP TTS] Set TTS_LINK to the full /tts API URL in .env.");
+      console.error("[HTTP TTS] Set TTS_LINK to the full API URL (for example /api/tts) in .env.");
       return { duration: 0 };
     }
     try {
@@ -67,7 +68,10 @@ export function createHttpTTS(env: Record<string, string | undefined>) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const started = Date.now();
     try {
-      const response = await proxyFetch(endpoint, {
+      await getTtsTunnel(env)?.ensureReady(controller.signal);
+      const host = new URL(endpoint).hostname;
+      const request = ["127.0.0.1", "localhost", "[::1]"].includes(host) ? fetch : proxyFetch;
+      const response = await request(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "audio/wav" },
         body: JSON.stringify({ text: input }),

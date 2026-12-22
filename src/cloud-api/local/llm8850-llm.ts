@@ -9,7 +9,7 @@ import {
 import dotenv from "dotenv";
 import { LLMServer, Message, OllamaMessage } from "../../type";
 import { ChatWithLLMStreamFunction } from "../interface";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import moment from "moment";
 import { defaultPortMap } from "./common";
 import { compactMessagesForContextWindow } from "../context-window";
@@ -94,10 +94,7 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
     endResolve = resolve;
   }).finally(() => {
     // save chat history to file
-    fs.writeFileSync(
-      path.join(chatHistoryDir, chatHistoryFileName),
-      JSON.stringify(messages, null, 2)
-    );
+    writeChatHistorySnapshot(chatHistoryFileName, messages);
   });
   let partialAnswer = "";
   let partialThinking = "";

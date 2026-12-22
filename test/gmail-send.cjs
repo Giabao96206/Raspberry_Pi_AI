@@ -113,6 +113,18 @@ test('interrupting before the Gmail POST prevents delivery', async () => {
   assert.equal(deliveries.length, 2);
 });
 
+test('a pending Gmail draft cannot consume an explicit Zalo transfer or enable a shorthand email send', async () => {
+  await turn(command, async () => draft);
+  const before = deliveries.length;
+  const request = 'Gửi nhứng thông tin này đén My Document của Zalo';
+  assert.equal(await turn(request), undefined);
+  assert.equal(await withMemoryTurn(request, () => true, () => handleGmailSendTurn(noCompose, { requestedByModel: true })), undefined);
+  assert.match(await turn('Gửi nó đi'), /Gửi email này/);
+  assert.equal(deliveries.length, before);
+  assert.match(await turn('Đọc lại bản nháp'), /Lịch học thứ Tư/);
+  await turn('Hủy bản nháp');
+});
+
 test('OpenAI compose runs without tools and does not store mail turns in transcripts', async () => {
   const callInputs = [];
   process.env.OPENAI_USE_STREAM = 'false';

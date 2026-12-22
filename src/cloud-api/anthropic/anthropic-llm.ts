@@ -15,7 +15,7 @@ import {
   ChatWithLLMStreamFunction,
   SummaryTextWithLLMFunction,
 } from "../interface";
-import { chatHistoryDir } from "../../utils/dir";
+import { writeChatHistorySnapshot } from "../../utils/chat-history";
 import {
   extractToolResponse,
   stimulateStreamResponse,
@@ -173,10 +173,7 @@ const chatWithLLMStream: ChatWithLLMStreamFunction = async (
   const promise = new Promise<void>((resolve) => {
     endResolve = resolve;
   }).finally(() => {
-    fs.writeFileSync(
-      path.join(chatHistoryDir, chatHistoryFileName),
-      JSON.stringify(messages, null, 2),
-    );
+    writeChatHistorySnapshot(chatHistoryFileName, messages);
   });
 
   try {
