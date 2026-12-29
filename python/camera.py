@@ -41,8 +41,13 @@ class SharedCameraService:
             )
             rotation = 0
         self.rotation = rotation
-        interval_ms = int(os.getenv("WHISPLAY_CAMERA_DAEMON_INTERVAL_MS", "200"))
-        self.stream_interval_sec = max(0.05, interval_ms / 1000)
+        self.target_fps = max(1, min(60, float(os.getenv("WHISPLAY_CAMERA_FPS", "30"))))
+        interval_ms = float(os.getenv("WHISPLAY_CAMERA_DAEMON_INTERVAL_MS", str(1000 / self.target_fps)))
+        self.stream_interval_sec = max(1 / 60, interval_ms / 1000)
+        self.jpeg_quality = max(30, min(95, int(os.getenv("WHISPLAY_CAMERA_JPEG_QUALITY", "75"))))
+        self.frame_count = 0
+        self.measured_fps = 0.0
+        self.fps_started = time.monotonic()
 
         self.picam2 = None
         self.running = True
@@ -61,7 +66,9 @@ class SharedCameraService:
         self.picam2 = Picamera2()
         self.picam2.configure(
             self.picam2.create_preview_configuration(
-                main={"size": (self.capture_width, self.capture_height)}
+                main={"size": (self.capture_width, self.capture_height)},
+                controls={"FrameRate": min(self.target_fps, 1 / self.stream_interval_sec)},
+                buffer_count=3, queue=False,
             )
         )
         self.picam2.start()
@@ -81,7 +88,7 @@ class SharedCameraService:
 
     def _write_web_frame(self, image: Image.Image) -> None:
         temp_path = f"{self.web_frame_path}.tmp"
-        image.save(temp_path, format="JPEG", quality=80)
+        image.save(temp_path, format="JPEG", quality=self.jpeg_quality)
         os.replace(temp_path, self.web_frame_path)
 
     def _stream_loop(self) -> None:
@@ -92,13 +99,21 @@ class SharedCameraService:
             if not should_stream:
                 time.sleep(0.05)
                 continue
+            started = time.monotonic()
             try:
                 image = self._capture_frame_image()
                 self._write_web_frame(image)
             except Exception:
                 time.sleep(0.2)
                 continue
-            time.sleep(self.stream_interval_sec)
+            self.frame_count += 1
+            elapsed = time.monotonic() - self.fps_started
+            if elapsed >= 1:
+                self.measured_fps = self.frame_count / elapsed
+                self.frame_count = 0
+                self.fps_started = time.monotonic()
+            # Processing time is part of the frame budget, not extra delay.
+            time.sleep(max(0, self.stream_interval_sec - (time.monotonic() - started)))
 
     def stop(self) -> None:
         self.running = False
@@ -122,6 +137,8 @@ class SharedCameraService:
                 "stream_ref_count": active,
                 "ready": Picamera2 is not None,
                 "rotation": self.rotation,
+                "target_fps": round(min(self.target_fps, 1 / self.stream_interval_sec), 1),
+                "capture_fps": round(self.measured_fps, 1) if active else 0,
             }
 
         if cmd == "start_stream":

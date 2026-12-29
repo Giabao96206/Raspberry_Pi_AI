@@ -33,7 +33,7 @@ import { isGmailReadRequest, isZaloOnlyRequest } from "../gmail-intent";
 import { gmailToolName } from "../gmail-read";
 import { GmailComposer, gmailDraftToolName, gmailSendEnabled, gmailSendName, handleGmailSendTurn } from "../gmail-send";
 import { activePersonalUserText, previousPersonalUserText } from "../../config/local-memory";
-import { discoverTools, relevantToolNames, toolCategory, toolCategories } from "../../config/relevant-tools";
+import { discoverTools, relevantToolNames, toolCategory, toolInCategory, toolCategories } from "../../config/relevant-tools";
 import { recentRequestContext } from "../request-context";
 
 dotenv.config();
@@ -466,7 +466,7 @@ const chatWithLLMStream = async (
         const func = name === "discoverBotTools" && availableTools?.some(t=>t.function.name === name)
           ? async (p: any) => {
             if (!toolCategories.includes(p?.category)) return `${ToolReturnTag.Error}Nhóm công cụ không hợp lệ.`;
-            const found = candidates.filter(t=>toolCategory(t.function.name) === p.category);
+            const found = candidates.filter(t=>toolInCategory(t.function.name, p.category));
             found.forEach(t=>selected.add(t.function.name));
             return `${ToolReturnTag.Success}${JSON.stringify({loaded:found.map(t=>t.function.name),message:"Định nghĩa đã được nạp. Chưa thực hiện hành động."})}`;
           }

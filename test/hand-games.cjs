@@ -25,14 +25,19 @@ test('same-origin game routes forward only allowed paths and serialize actions',
  let running=true,forwarded=[];
  handGamesService.status=async()=>({running});handGamesService.isRunning=()=>running;
  handGamesService.stop=async()=>{running=false;};
- global.fetch=async(url,options)=>{forwarded.push({url,options});return new Response(url.endsWith('frame.jpg')?Buffer.from([255,216,255]):'<html>game</html>',{headers:{'content-type':url.endsWith('frame.jpg')?'image/jpeg':'text/html'}});};
- const app=new Koa(),router=new Router();app.use(bodyParser());registerHandGamesRoutes(router);app.use(router.routes());
+ let streamAborted=false;
+ global.fetch=async(url,options)=>{forwarded.push({url,options});if(url.endsWith('.mjpg')){options.signal.addEventListener('abort',()=>{streamAborted=true;});return new Response(new ReadableStream({start(c){c.enqueue(Buffer.from('--vira-frame\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nabc\r\n'));},cancel(){streamAborted=true;}}),{headers:{'content-type':'multipart/x-mixed-replace; boundary=vira-frame'}});}return new Response(url.endsWith('frame.jpg')?Buffer.from([255,216,255]):'<html>game</html>',{headers:{'content-type':url.endsWith('frame.jpg')?'image/jpeg':'text/html'}});};
+ const app=new Koa(),router=new Router(),reported=[];app.on("error",error=>reported.push(error));app.use(bodyParser());registerHandGamesRoutes(router);app.use(router.routes());
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  const request=(path,body)=>new Promise((resolve,reject)=>{const req=http.request({host:'127.0.0.1',port:server.address().port,path,method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{}},res=>{let chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,body:Buffer.concat(chunks)}));});req.on('error',reject);req.end(body?JSON.stringify(body):undefined);});
  try{
  assert.equal((await request('/hand-games/')).status,200);
  assert.equal((await request('/hand-games/frame.jpg')).body[0],255);
  await request('/hand-games/camera.jpg');assert.equal(forwarded.at(-1).url,'http://127.0.0.1:17890/camera.jpg');
+ await new Promise((resolve,reject)=>{const req=http.get({host:'127.0.0.1',port:server.address().port,path:'/hand-games/camera.mjpg'},res=>{assert.match(res.headers['content-type'],/multipart/);res.once('data',chunk=>{assert.match(chunk.toString(),/vira-frame/);res.destroy();resolve();});});req.on('error',reject);});
+ for(let i=0;i<50&&!streamAborted;i++)await new Promise(r=>setTimeout(r,10));
+ assert(streamAborted,'Closing browser stream aborts upstream request');
+ assert.equal(reported.length,0,'Normal client disconnect must not log Premature close');
  await request('/hand-games/action',{action:'start',value:3});
  assert.equal(forwarded.at(-1).url,'http://127.0.0.1:17890/action');assert.equal(JSON.parse(forwarded.at(-1).options.body).value,3);
  assert.equal((await request('/hand-games/arbitrary')).status,404);

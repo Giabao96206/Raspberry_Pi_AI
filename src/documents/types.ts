@@ -6,23 +6,23 @@ export type DocumentSpec = {
   schedule?: { day: number; start: string; end: string; activity: string; location: string }[];
   chart?: { type: "bar" | "line" | "pie"; labels: string[]; series: { name: string; values: number[] }[]; y_label: string };
 };
-const text = (value: unknown, max: number): string => {
+const text = (value: unknown, max = Infinity): string => {
   if (typeof value !== "string" || !value.trim() || value.length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)) throw new Error("Nội dung tài liệu thiếu hoặc quá dài.");
   return value.trim();
 };
-function list(value: unknown, max: number): any[] {
+function list(value: unknown, max = Infinity): any[] {
   if (!Array.isArray(value) || value.length > max) throw new Error("Danh sách tài liệu không hợp lệ hoặc quá lớn.");
   return value;
 }
 export function validateDocument(input: any): DocumentSpec {
-  if (!input || typeof input !== "object" || Buffer.byteLength(JSON.stringify(input)) > 60000) throw new Error("Tài liệu vượt 60 KB hoặc không hợp lệ.");
-  const spec: DocumentSpec = { title: text(input.title, 160), paragraphs: list(input.paragraphs ?? [], 40).map(v => text(v, 3000)), notes: list(input.notes ?? [], 20).map(v => text(v, 1000)) };
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Dữ liệu tài liệu không hợp lệ.");
+  const spec: DocumentSpec = { title: text(input.title, 160), paragraphs: list(input.paragraphs ?? []).map(v => text(v)), notes: list(input.notes ?? []).map(v => text(v)) };
   if (input.table) {
     const headers = list(input.table.headers, 8).map(v => text(v, 120));
     if (!headers.length) throw new Error("Bảng cần tiêu đề cột.");
     const rows = list(input.table.rows, 100).map(row => {
       if (!Array.isArray(row) || row.length !== headers.length) throw new Error("Số ô trong hàng không khớp số cột.");
-      return row.map(v => v === "" ? "" : text(v, 800));
+      return row.map(v => v === "" ? "" : text(v));
     });
     spec.table = { headers, rows };
   }

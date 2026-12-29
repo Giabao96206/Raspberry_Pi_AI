@@ -16,7 +16,7 @@
   panel.className = 'hand-arcade-window'; panel.hidden = true;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('popover', 'manual');
-  panel.dataset.arcadeVersion = 'floating-camera-v3';
+  panel.dataset.arcadeVersion = 'smooth-camera-v4';
   panel.setAttribute('aria-label', 'Game và camera theo dõi bàn tay');
   const bar = document.createElement('div'); bar.className = 'hand-arcade-bar';
   const title = document.createElement('strong'); title.textContent = 'GAME · CAMERA BÀN TAY';
@@ -48,7 +48,7 @@
         if (changed) {
           current = state.selected; panel.classList.remove('minimized');
           minimize.textContent = 'Thu gọn'; minimize.setAttribute('aria-expanded', 'true');
-          frame.src = '/hand-games/?embedded=1&v=floating-camera-v3';
+          frame.src = '/hand-games/?embedded=1&v=smooth-camera-v4';
         }
       } else if (!panel.hidden) { if(panel.hidePopover && panel.matches(':popover-open')) panel.hidePopover(); panel.hidden = true; current = ''; frame.removeAttribute('src'); }
     } catch { /* Keep the last frame while reconnecting. */ }

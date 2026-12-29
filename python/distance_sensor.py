@@ -8,6 +8,12 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+try:
+    from .i2c_retry import retry_i2c
+except ImportError:
+    from i2c_retry import retry_i2c
+
+
 
 def valid_distance_mm(value):
     return type(value) is int and 0 < value < 8190
@@ -66,14 +72,16 @@ class Vl53l0x:
             import board
             import busio
             import adafruit_vl53l0x
-            with shared_i2c_lock():
-                if self.i2c is not None:
-                    try:
-                        self.i2c.deinit()
-                    except Exception:
-                        pass
-                self.i2c = busio.I2C(board.SCL, board.SDA)
-                self.sensor = adafruit_vl53l0x.VL53L0X(self.i2c, io_timeout_s=0.5)
+            def initialize():
+                with shared_i2c_lock():
+                    if self.i2c is not None:
+                        try:
+                            self.i2c.deinit()
+                        except Exception:
+                            pass
+                    self.i2c = busio.I2C(board.SCL, board.SDA)
+                    self.sensor = adafruit_vl53l0x.VL53L0X(self.i2c, io_timeout_s=0.5)
+            retry_i2c(initialize)
             self.available = True
             self.error = ""
         except Exception as error:
@@ -135,11 +143,14 @@ class Vl53l0x:
                 self._publish(None)
                 return None
         try:
-            with shared_i2c_lock():
-                value = int(self.sensor.range)
+            def measure():
+                with shared_i2c_lock():
+                    return int(self.sensor.range)
+            value = retry_i2c(measure)
             self.raw_mm = value
             # 8190/8191 are failed/no-return measurements, not 8.19 m clearance.
             if not valid_distance_mm(value):
+                self.available = False
                 self.error = f"Invalid VL53L0X measurement ({value} mm); no usable distance"
                 value = None
             else:

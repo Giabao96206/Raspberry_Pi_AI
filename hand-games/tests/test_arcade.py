@@ -6,6 +6,7 @@ import queue
 import sys
 import tempfile
 import time
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -185,6 +186,87 @@ class GameTests(unittest.TestCase):
 
 
 class TrackingTests(unittest.TestCase):
+    def test_jpeg_preview_does_not_decode_or_wait_for_inference(self):
+        import numpy as np
+        from tracking import CameraWorker
+
+        class Source:
+            mirror = True
+            decoded = 0
+
+            def read_jpeg(self):
+                return b'jpeg-preview', time.monotonic()
+
+            def decode(self, raw):
+                self.decoded += 1
+                return np.zeros((32, 32, 3), dtype=np.uint8)
+
+        source = Source()
+        frames = CameraWorker(source)
+        mirror = WebMirror('127.0.0.1', 0, queue.Queue())
+        tracker = SimpleNamespace(snapshot=lambda now: Control(timestamp=now))
+        try:
+            frames.start()
+            mirror.start_camera(frames, tracker)
+            deadline = time.monotonic() + 2
+            while mirror.versions['camera_jpeg'] < 3 and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertGreaterEqual(mirror.versions['camera_jpeg'], 3)
+            self.assertEqual(mirror.camera_jpeg, b'jpeg-preview')
+            self.assertTrue(mirror.raw_camera)
+            self.assertTrue(mirror.camera_mirror)
+            self.assertEqual(source.decoded, 0, 'Preview must pass JPEG through untouched')
+            self.assertIsNotNone(frames.read())
+            self.assertEqual(source.decoded, 1)
+            self.assertIsNotNone(frames.preview())
+            self.assertEqual(source.decoded, 1, 'LCD preview reuses decoded RGB')
+        finally:
+            mirror.close()
+            frames.close()
+
+    def test_slow_inference_does_not_block_camera_or_browser_preview(self):
+        import numpy as np
+        from tracking import CameraWorker
+        entered, release = threading.Event(), threading.Event()
+
+        class Source:
+            def read(self):
+                return np.zeros((120, 160, 3), dtype=np.uint8), time.monotonic()
+
+        class SlowTracker:
+            def __init__(self, model):
+                pass
+
+            def detect(self, rgb, captured):
+                entered.set()
+                release.wait(3)
+                return Control(timestamp=captured)
+
+            def close(self):
+                pass
+
+        frames = CameraWorker(Source())
+        worker = TrackingWorker(frames, '/unused')
+        mirror = WebMirror('127.0.0.1', 0, queue.Queue())
+        with patch('tracking.HandTracker', SlowTracker):
+            try:
+                frames.start()
+                worker.start()
+                self.assertTrue(entered.wait(1))
+                mirror.start_camera(frames, worker)
+                initial = frames.latest[1]
+                deadline = time.monotonic() + 2
+                while mirror.versions['camera_jpeg'] < 5 and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertGreaterEqual(mirror.versions['camera_jpeg'], 5)
+                self.assertGreater(frames.latest[1], initial)
+                self.assertEqual(worker.control.timestamp, 0, 'Inference is still blocked')
+            finally:
+                release.set()
+                mirror.close()
+                worker.close()
+                frames.close()
+
     def test_camera_overlay_marks_fingertips_and_placeholder_has_fixed_size(self):
         import numpy as np
         renderer = Renderer()
@@ -325,6 +407,27 @@ class WebTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self.post({"action": "home"}, "http://different-site.invalid")
         self.assertTrue(self.actions.empty())
+
+    def test_mjpeg_stream_delivers_new_frames_and_leaves_status_responsive(self):
+        from PIL import Image
+        self.web.publish(Image.new('RGB', (32, 32), 'red'), {'hand': False})
+        with urllib.request.urlopen(self.url + '/camera.mjpg', timeout=3) as stream:
+            self.assertIn('multipart/x-mixed-replace', stream.headers['Content-Type'])
+
+            def read_frame():
+                self.assertEqual(stream.readline(), b'--vira-frame\r\n')
+                self.assertEqual(stream.readline(), b'Content-Type: image/jpeg\r\n')
+                size = int(stream.readline().split(b':')[1])
+                self.assertEqual(stream.readline(), b'\r\n')
+                body = stream.read(size)
+                self.assertEqual(stream.read(2), b'\r\n')
+                return body
+
+            self.assertTrue(read_frame().startswith(b'\xff\xd8'))
+            self.web.publish_camera(None, Control(True, pinch=True))
+            self.assertEqual(read_frame(), self.web.camera_jpeg)
+            with urllib.request.urlopen(self.url + '/status') as response:
+                self.assertFalse(json.loads(response.read())['hand'])
 
     def test_demo_controls_validate_coordinates(self):
         self.web.demo = True

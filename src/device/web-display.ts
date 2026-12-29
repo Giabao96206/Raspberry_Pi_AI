@@ -1,3 +1,5 @@
+import { setHttpStream } from "./http-stream";
+import { cameraStream } from "./camera-stream";
 import { onSpeechVisual, speechVisualSnapshot } from "./speech-visual";
 import { onArchiveChanged } from "../memory/archive";
 import { registerMemoryRoutes } from "../memory/routes";
@@ -175,6 +177,7 @@ export class WebDisplayServer implements WebAudioBridgeServer {
     this.wsServer = null;
     this.wsClients.clear();
     this.server?.close();
+    this.server?.closeAllConnections(); // End MJPEG clients and abort their upstreams.
     this.server = null;
   }
 
@@ -247,6 +250,20 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       ctx.body = fs.createReadStream(safePath);
     });
 
+    let cameraStreams = 0;
+    this.router.get("/camera-stream", ctx => {
+      if (!this.currentStatus?.camera_mode || !this.cameraFramePath) { ctx.status = 404; return; }
+      if (cameraStreams >= 8) { ctx.status = 503; return; }
+      cameraStreams++;
+      const body = cameraStream(() => this.cameraFramePath, () => !!this.currentStatus?.camera_mode);
+      body.once("close", () => { cameraStreams--; });
+      ctx.set("Content-Type", "multipart/x-mixed-replace; boundary=vira-frame");
+      ctx.set("Cache-Control", "no-store");
+      ctx.set("X-Accel-Buffering", "no");
+      ctx.set("X-Content-Type-Options", "nosniff");
+      setHttpStream(ctx, body);
+    });
+
     this.router.get("/camera", (ctx) => {
       ctx.set("Cache-Control", "no-store");
       if (!this.cameraFramePath) {
@@ -261,6 +278,18 @@ export class WebDisplayServer implements WebAudioBridgeServer {
       }
       ctx.type = getImageMimeType(this.cameraFramePath);
       ctx.body = fs.createReadStream(this.cameraFramePath);
+    });
+
+    this.router.get("/api/robot/live-camera-stream", ctx => {
+      if (cameraStreams >= 8) { ctx.status = 503; return; }
+      cameraStreams++;
+      const body = cameraStream(() => path.join(cameraFeedDir, "web_live.jpg"), () => true);
+      body.once("close", () => { cameraStreams--; });
+      ctx.set("Content-Type", "multipart/x-mixed-replace; boundary=vira-frame");
+      ctx.set("Cache-Control", "no-store");
+      ctx.set("X-Accel-Buffering", "no");
+      ctx.set("X-Content-Type-Options", "nosniff");
+      setHttpStream(ctx, body);
     });
 
     this.router.get("/api/robot/live-camera", async (ctx) => {

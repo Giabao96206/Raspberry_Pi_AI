@@ -15,18 +15,21 @@ export function addDocumentTools(tools: LLMTool[]): void {
         try {
           const active = currentDeviceAction(), abort = new AbortController();
           timer = setInterval(() => { if (!active()) abort.abort(); }, 100);
-          const deadline = setTimeout(() => abort.abort(), 35000);
+          const deadline = setTimeout(() => abort.abort(), 150000);
           try { return `${ToolReturnTag.Success} ${JSON.stringify(await run(p, active, abort.signal))}`; }
           finally { clearTimeout(deadline); }
         } catch (error) { return `${ToolReturnTag.Error} ${error instanceof Error ? error.message : "Không tạo được tài liệu."}`; }
         finally { if (timer) clearInterval(timer); }
       } });
   }
-  add("createDocument", `Create a real Word DOCX and visual preview for a requested document, weekly timetable or numeric chart using current conversation context. The model composes the content; this renderer does not infer intent or execute code. spec_json is JSON with title, optional paragraphs:string[], notes:string[], table:{headers:string[],rows:string[][]}, schedule:[{day:1..7 (Monday..Sunday),start:'HH:mm',end:'HH:mm',activity,location?:string}], chart:{type:'bar'|'line'|'pie',labels:string[],series:[{name,values:number[]}],y_label?:string}. Use schedule for weekly timetables; conflicting times fail rather than silently change times. Use the actual user data; ask for missing essential data. Clearly mark a proposed schedule or example data when requested, never present invented figures as measured facts. Up to 100 schedule/table rows, 8 table columns, 50 chart labels, 6 series; pie uses one nonnegative series. Word includes the table and chart image. Displays preview and returns real download/view URLs. Does not create reminders or Google Docs. If the user explicitly wants Google Docs or both, call exportGoogleDocument with the returned ID next. To revise earlier work, getDocument first and create a new document. Never claim a cloud link until export succeeds.`, {
-    spec_json: { type: "string", description: "JSON document data, at most 60000 UTF-8 bytes. No HTML, code or file paths." },
+  add("createDocument", `Create a real Word DOCX and visual preview for a requested document, weekly timetable or numeric chart using current conversation context. Compose the full document requested by the user; spoken-reply brevity does not apply to document content. There is no application word, paragraph-count or body-length cap. The model composes the content; this renderer does not infer intent or execute code. spec_json is JSON with title, optional paragraphs:string[], notes:string[], table:{headers:string[],rows:string[][]}, schedule:[{day:1..7 (Monday..Sunday),start:'HH:mm',end:'HH:mm',activity,location?:string}], chart:{type:'bar'|'line'|'pie',labels:string[],series:[{name,values:number[]}],y_label?:string}. Use schedule for weekly timetables; conflicting times fail rather than silently change times. Use the actual user data; ask for missing essential data. Clearly mark a proposed schedule or example data when requested, never present invented figures as measured facts. Up to 100 schedule/table rows, 8 table columns, 50 chart labels, 6 series; pie uses one nonnegative series. Word includes the table and chart image. Displays preview and returns real download/view URLs. Does not create reminders or Google Docs. If the user explicitly wants Google Docs or both, call exportGoogleDocument with the returned ID next. To revise earlier work, getDocument first and create a new document. Never claim a cloud link until export succeeds.`, {
+    spec_json: { type: "string", description: "Valid JSON document data. No application word, paragraph-count or body-length cap. Escape quotes, backslashes and newlines correctly inside this JSON string. No HTML, code or file paths." },
   }, ["spec_json"], async (p, active, signal) => {
-    if (typeof p?.spec_json !== "string" || Buffer.byteLength(p.spec_json) > 60000) throw new Error("Thiếu dữ liệu tài liệu hoặc quá lớn.");
-    const meta = await documentStore.create(JSON.parse(p.spec_json), signal);
+    if (typeof p?.spec_json !== "string") throw new Error("Thiếu dữ liệu tài liệu spec_json.");
+    let spec: unknown;
+    try { spec = JSON.parse(p.spec_json); }
+    catch { throw new Error("spec_json sai định dạng hoặc chưa đầy đủ. Hãy gửi lại JSON hợp lệ, escape dấu nháy và xuống dòng; không tự rút ngắn nội dung vì lỗi này."); }
+    const meta = await documentStore.create(spec, signal);
     if (!active()) throw new Error("Yêu cầu đã bị ngắt; không hiển thị tài liệu của lượt cũ.");
     const image = path.join(await documentStore.directory(meta.id), "screen.png");
     setLatestGenImg(image);

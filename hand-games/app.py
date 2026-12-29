@@ -15,7 +15,7 @@ import time
 from engine import Arcade, GAMES
 from render import Renderer
 from storage import Scores, load_settings
-from tracking import Control, TrackingWorker
+from tracking import CameraWorker, Control, TrackingWorker
 
 
 class DemoScores:
@@ -37,7 +37,7 @@ def main():
     parser.add_argument("--port", type=int, default=17890)
     parser.add_argument("--no-web", action="store_true")
     parser.add_argument("--no-mirror", action="store_true", help="Tắt lật gương trái/phải")
-    parser.add_argument("--fps", type=int, default=20, help="Tần số vẽ LCD (5–30)")
+    parser.add_argument("--fps", type=int, default=30, help="Tần số vẽ LCD (5–30)")
     parser.add_argument("--game", choices=[key for key, _, _ in GAMES])
     parser.add_argument("--frames", type=int, default=0, help="Thoát sau N khung, dùng kiểm tra")
     parser.add_argument("--snapshot", type=Path, help="Lưu ảnh màn hình cuối, chỉ khi yêu cầu")
@@ -101,13 +101,19 @@ def main():
             port = web.server.server_address[1]
             print(f"[HandGames] Web: http://{args.host}:{port}", flush=True)
         worker = None
+        frames = None
         if not args.demo:
             camera = SharedCamera(config["repo"], config["data_dir"], not args.no_mirror)
             resources.callback(camera.close)
             camera.start()
-            worker = TrackingWorker(camera, config["model"])
+            frames = CameraWorker(camera, float(os.getenv("WHISPLAY_CAMERA_FPS", "30")))
+            resources.callback(frames.close)
+            frames.start()
+            worker = TrackingWorker(frames, config["model"])
             resources.callback(worker.close)
             worker.start()
+            if web:
+                web.start_camera(frames, worker)
         frame_number = 0
         print("[HandGames] Trỏ tay để chọn, chụm ngón để chơi. Ctrl+C để thoát.", flush=True)
         try:
@@ -144,7 +150,8 @@ def main():
                     hand = worker.snapshot(started)
                 game.step(dt, hand)
                 status = worker.error if worker else ""
-                image = renderer.draw(game, hand, worker.preview if worker else None, status, args.demo)
+                preview_frame = frames.preview() if frames else None
+                image = renderer.draw(game, hand, preview_frame[0] if preview_frame else None, status, args.demo)
                 if lcd:
                     lcd.draw(image)
                 if web:
@@ -155,9 +162,9 @@ def main():
                                         "paint": {"mode": game.pen_mode, "tool": game.paint_tool,
                                                   "color": game.palette, "size": game.brush_size,
                                                   "down": game.pen_down},
-                                        "inference_fps": round(worker.fps, 1) if worker else 0},
-                                worker.preview if worker and started - worker.preview_at < 0.7 else None,
-                                hand)
+                                        "inference_fps": round(worker.fps, 1) if worker else 0,
+                                        "camera_fps": round(frames.fps, 1) if frames else 0},
+                                hand=hand, update_camera=worker is None)
                 frame_number += 1
                 if args.frames and frame_number >= args.frames:
                     break

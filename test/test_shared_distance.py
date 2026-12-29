@@ -51,6 +51,7 @@ class SharedDistanceTests(unittest.TestCase):
         owner = self.sensor()
         self.driver.range = 8190
         self.assertIsNone(owner.read_mm())
+        self.assertFalse(owner.available)
         self.assertIn('8190', owner.error)
         sample = json.loads((self.root / 'sample.json').read_text())
         self.assertIsNone(sample['mm']); self.assertEqual(sample['raw_mm'], 8190)
@@ -65,6 +66,24 @@ class SharedDistanceTests(unittest.TestCase):
         self.factory.side_effect = OSError("sensor not present")
         sensor = self.sensor(); self.assertIsNone(sensor.read_mm()); self.assertFalse(sensor.available)
         self.assertEqual(self.factory.call_args.kwargs["io_timeout_s"], 0.5)
+
+    def test_transient_range_io_error_retries_without_reinitializing(self):
+        import errno
+        class Flaky:
+            calls = 0
+            @property
+            def range(self):
+                self.calls += 1
+                if self.calls == 1:
+                    raise OSError(errno.EIO, "transient bus error")
+                return 241
+        owner = self.sensor()
+        driver = Flaky()
+        owner.sensor = driver
+        self.assertEqual(owner.read_mm(), 241)
+        self.assertEqual(driver.calls, 2)
+        self.assertIs(owner.sensor, driver)
+        self.assertEqual(self.factory.call_count, 1)
 
     def test_reading_module_never_initializes_navigation_or_motor_classes(self):
         self.sensor().read_mm()

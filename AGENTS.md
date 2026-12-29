@@ -106,6 +106,22 @@
   test/text-input.cjs test/gmail-read.cjs test/gmail-send.cjs`, and
   `node test/memory-panel.cjs`. Use temporary data and fake model completions.
 
+## Live camera streaming
+
+- `python/camera.py` targets 30 FPS (`WHISPLAY_CAMERA_FPS`, up to 60), budgets
+  processing time within each interval, and disables Picamera2's old-frame queue.
+  Atomic JPEG compatibility remains; status exposes measured capture FPS.
+- `src/device/camera-stream.ts` serves backpressured latest-frame MJPEG behind
+  existing web auth; browser and robot map stop/reconnect streams with visibility.
+- Hand Arcade `CameraWorker` and web camera publisher are independent of
+  inference/game/LCD. Never feed preview from the inference worker's last frame.
+  Proxy MJPEG with `latest-mjpeg.ts` (drain upstream, keep newest complete frame),
+  use `http-stream.ts` for expected disconnect cleanup, retain stale-hand pause
+  and placeholders. Browser multipart decoding keeps one pending frame, with
+  one decode in flight; preview output caps at 30 FPS. Video stays local.
+- See `docs/camera-streaming.md`; verify Python arcade tests, camera-stream.cjs,
+  hand-games.cjs and the existing real-browser arcade/panel tests with fake data.
+
 ## Standalone Hand Arcade
 
 - Bot integration: `src/config/hand-games-tools.ts` exposes `handArcade`

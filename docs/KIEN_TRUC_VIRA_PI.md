@@ -350,6 +350,9 @@ người; `simulation` minh họa thuật toán/toán học trên trình duyệt
 | Bộ nhớ legacy/MemPalace | `src/config/local-memory.ts`, `mempalace.ts` | Bổ trợ/tùy chọn; không đồng nhất với toàn bộ kho archive USB. |
 | Cầu nối IM ngoài | `src/device/im-bridge.ts`, `src/cloud-api/whisplay-im/whisplay-im.ts` | Inbox/approval của hệ thống IM theo cấu hình. |
 
+Camera trực tiếp dùng MJPEG và tách luồng nhận diện khỏi hình xem trước; xem
+[camera streaming](camera-streaming.md) để cấu hình FPS và tra luồng mới.
+
 ### 6.4. Game camera bàn tay
 
 - Khai báo: `src/config/hand-games-tools.ts` → `handArcade`.
@@ -411,6 +414,7 @@ Xem [generated features](generated-features.md).
 | `documents-panel.js` | Mở preview tài liệu trong modal lớn. |
 | `memory.html`, `memory.js` | Tìm, xem, sửa/xóa ký ức và hội thoại. |
 | `notification-settings.js` | Công tắc thông báo Gmail. |
+| `camera-panel.js` | Cửa sổ camera trực tiếp, hiện cả ở chế độ mặt 3D và chat. |
 | `hand-games-panel.js` | Game nổi kèm camera bàn tay. |
 | `travel-map-panel.js`, `trip-map.*` | Cửa sổ lộ trình. |
 | `simulation-panel.js`, `simulation.*`, `simulation-runtime.js` | Cửa sổ mô phỏng và worker cách ly. |

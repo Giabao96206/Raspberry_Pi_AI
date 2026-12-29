@@ -16,6 +16,7 @@
     button:disabled{opacity:.5;cursor:wait}.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.primary{background:#245c50;border-color:var(--green)}.badge{font-size:12px;color:var(--green);padding:6px 11px;border-radius:20px;border:1px solid #356355;white-space:nowrap}
     ol{padding-left:20px;color:var(--muted)}li{padding-bottom:7px}strong{color:var(--text)}#status{min-height:22px;font-size:13px;margin:12px 0 0}#demo-controls{display:none}.small{font-size:12px;color:var(--muted)}a{color:var(--green)}
     @media(max-width:680px){main{padding:24px 16px}.layout{grid-template-columns:1fr;gap:24px}.device{max-width:330px}.badge{display:none}header{margin-bottom:20px}}
+    .camera-view{position:relative}#hand-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.camera-view:fullscreen{width:100vw;height:100vh;background:#0b1223}.camera-view:fullscreen #camera{width:100%;height:100%;max-height:none;aspect-ratio:auto}#camera.mirrored{transform:scaleX(-1)}
     #camera{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0b1223;border-radius:10px}
     main{max-width:1600px}.layout{grid-template-columns:minmax(0,1fr) minmax(280px,30%)}
     .device{max-width:none;padding:8px;border-radius:14px}#screen{height:max(420px,calc(100dvh - 245px));aspect-ratio:auto;object-fit:contain}
@@ -35,9 +36,9 @@
 <main>
   <header><div><div class="eyebrow">VIRA / CAMERA PLAYGROUND</div><h1>Chơi bằng đôi tay.</h1><p>Đưa tay vào camera. Chọn trò chơi. Bắt đầu vui.</p></div><span class="badge" id="badge">Đang kết nối…</span></header>
   <div class="layout">
-    <section aria-label="Màn hình game"><div class="device"><img id="screen" src="./frame.jpg" alt="Màn hình game trực tiếp từ Raspberry Pi" draggable="false"><div class="led"></div></div><p id="status" aria-live="polite">Đang lấy hình từ game…</p></section>
+    <section aria-label="Màn hình game"><div class="device"><img id="screen" data-stream="./frame.mjpg" alt="Màn hình game trực tiếp từ Raspberry Pi" draggable="false"><div class="led"></div></div><p id="status" aria-live="polite">Đang lấy hình từ game…</p></section>
     <section aria-label="Chọn trò chơi và hướng dẫn">
-      <div class="card camera-card"><h2>Camera · Góc nhìn bàn tay</h2><img id="camera" src="./camera.jpg" alt="Camera Pi trực tiếp, có các điểm và đường nối theo dõi bàn tay" role="button" tabindex="0" aria-label="Phóng to camera bàn tay"><p id="hand-status" aria-live="polite">Đưa cả bàn tay vào camera</p><p class="small">Chấm vàng: đầu ngón cái và trỏ. Chụm hai chấm để chọn. Bấm ảnh để phóng to camera.</p></div>
+      <div class="card camera-card"><h2>Camera · Góc nhìn bàn tay</h2><div class="camera-view" id="cameraView"><img id="camera" data-stream="./camera.mjpg" alt="Camera Pi trực tiếp, có các điểm và đường nối theo dõi bàn tay" role="button" tabindex="0" aria-label="Phóng to camera bàn tay"><svg id="hand-overlay" aria-hidden="true"></svg></div><p id="hand-status" aria-live="polite">Đưa cả bàn tay vào camera</p><p class="small">Chấm vàng: đầu ngón cái và trỏ. Chụm hai chấm để chọn. Bấm ảnh để phóng to camera.</p></div>
       <div class="card" id="paint-controls" hidden><h2>Giấy vẽ của bạn</h2>
         <p class="small">Chụm ngón cái–trỏ để hạ bút, thả để nhấc. Hoặc chọn hạ/nhấc bút cố định bên dưới.</p>
         <div class="controls"><button data-paint="paint_mode" data-value="gesture">Theo cử chỉ</button><button data-paint="paint_mode" data-value="down">Hạ bút</button><button data-paint="paint_mode" data-value="up">Nhấc bút</button></div>
@@ -62,7 +63,32 @@
   if(new URLSearchParams(location.search).get('embedded')==='1')document.body.classList.add('embedded');
   const screen = document.getElementById('screen');
   const camera = document.getElementById('camera');
-  function expandCamera(){if(!document.fullscreenElement&&camera.requestFullscreen)camera.requestFullscreen().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}
+  let lastOverlayState = {};
+  function updateHandOverlay(state) {
+    lastOverlayState = state;
+    const svg = document.getElementById('hand-overlay');
+    svg.replaceChildren();
+    camera.classList.toggle('mirrored', Boolean(state.camera_raw && state.camera_mirror));
+    if (!state.camera_raw || !camera.naturalWidth || !camera.naturalHeight) return;
+    const points = state.landmarks;
+    if (!Array.isArray(points) || points.length !== 21 || points.some(p => !Array.isArray(p) || p.length !== 2 || p.some(v=>!Number.isFinite(v)))) return;
+    const box = camera.getBoundingClientRect();
+    const scale = Math.min(box.width / camera.naturalWidth, box.height / camera.naturalHeight);
+    const width = camera.naturalWidth * scale, height = camera.naturalHeight * scale;
+    const ox = (box.width - width) / 2, oy = (box.height - height) / 2;
+    svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+    const coords = points.map(([x,y]) => [ox + x * width, oy + y * height]);
+    const add = (name, attrs) => {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+      for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,String(value));
+      svg.append(node);
+    };
+    for(const [a,b] of [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]])
+      add('line',{x1:coords[a][0],y1:coords[a][1],x2:coords[b][0],y2:coords[b][1],stroke:'#64f0cf','stroke-width':2});
+    for(let i=0;i<coords.length;i++) add('circle',{cx:coords[i][0],cy:coords[i][1],r:i===4||i===8?5:2.5,fill:i===4||i===8?'#ffc76b':'#64f0cf'});
+  }
+  new ResizeObserver(() => updateHandOverlay(lastOverlayState)).observe(camera);
+  function expandCamera(){if(!document.fullscreenElement&&camera.parentElement.requestFullscreen)camera.parentElement.requestFullscreen().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}
   camera.addEventListener('click',expandCamera);
   camera.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();expandCamera();}});
   const status = document.getElementById('status');
@@ -74,16 +100,83 @@
     if (!response.ok) throw new Error('Không gửi được lệnh game');
     return response.json();
   }
+  // Decode one frame at a time, replacing pending frames while the browser is busy.
+  // Native <img src=mjpeg> may buffer old pictures internally on slow devices.
+  const imageStreams = new Map();
+  function liveImage(image) {
+    let stopped = false, controller, retry, pending, painting = false;
+    const urls = new Set();
+    async function paint() {
+      if(stopped || painting || !pending) return;
+      painting = true;
+      const blob = pending; pending = null;
+      const url = URL.createObjectURL(blob); urls.add(url);
+      try {
+        image.src = url;
+        await image.decode();
+      } catch(error) { /* A replaced/closed frame must not reopen the stream. */ }
+      finally {
+        URL.revokeObjectURL(url); urls.delete(url); painting = false;
+        if(!stopped && pending) paint();
+      }
+    }
+    async function connect() {
+      controller = new AbortController();
+      try {
+        const response = await fetch(image.dataset.stream, {cache:'no-store',signal:controller.signal});
+        if(!response.ok) throw new Error('Camera unavailable');
+        if(!(response.headers.get('content-type') || '').includes('multipart/')) {
+          pending = await response.blob(); if(!stopped) paint(); return;
+        }
+        const reader = response.body.getReader();
+        let buffer = new Uint8Array(0);
+        while(!stopped) {
+          const {value,done} = await reader.read();
+          if(done) throw new Error('Stream ended');
+          const joined = new Uint8Array(buffer.length + value.length);
+          joined.set(buffer); joined.set(value,buffer.length); buffer = joined;
+          while(buffer.length) {
+            let end = -1;
+            for(let i=0;i<Math.min(buffer.length-3,2049);i++) {
+              if(buffer[i]===13 && buffer[i+1]===10 && buffer[i+2]===13 && buffer[i+3]===10) {end=i;break;}
+            }
+            if(end<0) { if(buffer.length>2048) throw new Error('Invalid frame header'); break; }
+            const header = new TextDecoder().decode(buffer.subarray(0,end));
+            const length = Number(header.match(/Content-Length:\s*(\d+)/i)?.[1]);
+            if(!header.startsWith('--vira-frame') || !Number.isSafeInteger(length) || length<1 || length>4*1024*1024) throw new Error('Invalid frame size');
+            const finish = end+4+length+2;
+            if(buffer.length<finish) break;
+            if(buffer[finish-2]!==13 || buffer[finish-1]!==10) throw new Error('Invalid frame terminator');
+            pending = new Blob([buffer.subarray(end+4,end+4+length)],{type:'image/jpeg'});
+            buffer = buffer.slice(finish);
+          }
+          if(!stopped) paint();
+        }
+      } catch(error) {
+        controller.abort();
+        if(!stopped) retry = setTimeout(connect,1000);
+      }
+    }
+    connect();
+    return () => {
+      stopped = true; clearTimeout(retry); controller?.abort(); pending = null;
+      image.removeAttribute('src'); for(const url of urls) URL.revokeObjectURL(url); urls.clear();
+    };
+  }
+  function stopImages() { for(const stop of imageStreams.values()) stop(); imageStreams.clear(); }
+  function startImages() {
+    if(document.hidden) return;
+    for(const image of [screen,camera]) if(!imageStreams.has(image)) imageStreams.set(image,liveImage(image));
+  }
+  document.addEventListener('visibilitychange', () => { if(document.hidden) stopImages(); else startImages(); });
+  window.addEventListener('pagehide',stopImages);
+  startImages();
   async function poll() {
-    let url, cameraUrl;
     try {
-      const [frame, state, cameraResponse] = await Promise.all([fetch('./frame.jpg'),fetch('./status').then(r=>r.json()),fetch('./camera.jpg')]);
-      if (!frame.ok) throw new Error('Mất kết nối');
-      const blob = await frame.blob();
-      if (!blob.size) throw new Error('Chờ màn hình');
-      url = URL.createObjectURL(blob);
-      await new Promise((resolve,reject)=>{screen.onload=resolve;screen.onerror=reject;screen.src=url;});
-      if(cameraResponse.ok){const cameraBlob=await cameraResponse.blob();if(cameraBlob.size){cameraUrl=URL.createObjectURL(cameraBlob);await new Promise((resolve,reject)=>{camera.onload=resolve;camera.onerror=reject;camera.src=cameraUrl;});}}
+      const response = await fetch('./status');
+      if (!response.ok) throw new Error('Mất kết nối');
+      const state = await response.json();
+      updateHandOverlay(state);
       demo = state.demo; connected = true;document.body.classList.toggle('painting',state.game==='paint');
       document.getElementById('paint-controls').hidden=state.game!=='paint';
       if(state.paint){
@@ -95,9 +188,10 @@
       badge.textContent = demo ? 'CHẾ ĐỘ DEMO' : (state.hand ? 'ĐÃ THẤY BÀN TAY' : 'CHỜ BÀN TAY');
       const gestureNames={rock:'Búa',paper:'Bao',scissors:'Kéo'};
       document.getElementById('hand-status').textContent=demo?'Demo bằng chuột · Camera Pi chưa bật':state.hand?`Đã thấy bàn tay · ${state.pinch?'Đang chụm ngón':'Đang mở ngón'}${gestureNames[state.gesture]?' · '+gestureNames[state.gesture]:''}`:'Chưa thấy tay · Đưa cả bàn tay vào ảnh';
+      if(!demo && state.camera_fps > 0) document.getElementById('hand-status').textContent += ` · Camera ${state.camera_fps} FPS`;
       status.textContent = state.status || (demo ? 'Điều khiển bằng chuột hoặc cảm ứng.' : (state.hand ? 'Camera đang theo dõi tay.' : 'Đưa tay vào camera để tiếp tục.'));
     } catch(error) { connected=false; badge.textContent='CHỜ KẾT NỐI'; status.textContent='Chưa nhận được hình. Kiểm tra terminal chạy game.'; }
-    finally { if(url) URL.revokeObjectURL(url);if(cameraUrl)URL.revokeObjectURL(cameraUrl);setTimeout(poll,100); }
+    finally { setTimeout(poll,100); }
   }
   document.querySelectorAll('[data-game]').forEach(button=>button.addEventListener('click',async()=>{
     if(busy)return;busy=true;button.disabled=true;

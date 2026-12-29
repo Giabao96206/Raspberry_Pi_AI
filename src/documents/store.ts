@@ -10,7 +10,7 @@ export type DocumentMeta = {
   google?: { state: "publishing" | "published" | "failed" | "uncertain"; id?: string; url?: string; error?: string };
 };
 const artifacts: Record<string, { mime: string; max: number }> = {
-  "document.docx": { mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", max: 4 * 1024 * 1024 },
+  "document.docx": { mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", max: Infinity },
   "preview.png": { mime: "image/png", max: 3 * 1024 * 1024 },
   "screen.png": { mime: "image/png", max: 1024 * 1024 },
   "chart.png": { mime: "image/png", max: 3 * 1024 * 1024 },
@@ -28,7 +28,7 @@ export class DocumentStore {
     if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("Thư mục tài liệu không hợp lệ.");
     return target;
   }
-  private async read(id: string, file: string, max: number): Promise<Buffer> {
+  private async read(id: string, file: string, max = Infinity): Promise<Buffer> {
     const dir = await this.directory(id);
     const handle = await open(path.join(dir, file), constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
@@ -42,7 +42,7 @@ export class DocumentStore {
     if (meta.id !== id || typeof meta.title !== "string" || typeof meta.createdAt !== "string") throw new Error("Thông tin tài liệu không hợp lệ.");
     return meta;
   }
-  async spec(id: string): Promise<DocumentSpec> { return validateDocument(JSON.parse((await this.read(id, "spec.json", 60000)).toString())); }
+  async spec(id: string): Promise<DocumentSpec> { return validateDocument(JSON.parse((await this.read(id, "spec.json")).toString())); }
   async saveMeta(meta: DocumentMeta): Promise<void> {
     const dir = await this.directory(meta.id), temp = path.join(dir, randomUUID() + ".tmp");
     try {
@@ -77,7 +77,7 @@ export class DocumentStore {
       await writeFile(path.join(dir, "spec.json"), JSON.stringify(spec), { flag: "wx", mode: 0o600 });
       await new Promise<void>((resolve, reject) => {
         const child = execFile("python3", [path.resolve(__dirname, "../../python/render_document.py"), dir!],
-          { timeout: 25000, maxBuffer: 8192, signal }, (error, _stdout, stderr) => {
+          { timeout: 120000, maxBuffer: 8192, signal }, (error, _stdout, stderr) => {
             if (error) reject(new Error(signal?.aborted ? "Yêu cầu tạo tài liệu đã bị ngắt." : stderr.trim().slice(0, 400) || "Tạo tài liệu thất bại hoặc quá thời gian."));
             else resolve();
           });

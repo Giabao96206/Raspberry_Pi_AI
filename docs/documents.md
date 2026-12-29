@@ -26,7 +26,13 @@ Tài liệu nằm trong `data/documents` và được giữ lại khi khởi đ�
 có ID riêng; xuất Google bị lỗi không làm mất Word. Giao diện web phải được bảo
 vệ bằng mật khẩu khi truy cập trên LAN, hoặc giới hạn ở localhost.
 
-Các giới hạn: 100 tài liệu, 100 hàng bảng/lịch, 8 cột, 50 nhãn biểu đồ, 6 chuỗi
+Nội dung Word không có giới hạn ứng dụng về số từ, số đoạn, độ dài đoạn/ghi chú
+hay tổng 60 KB trước đây; dữ liệu được giữ đầy đủ khi lưu, xuất và tải lại.
+Giới hạn đầu ra của model, RAM, ổ đĩa và thời gian render vẫn áp dụng; JSON sai
+định dạng cần được gửi lại hợp lệ, không phải tự cắt ngắn nội dung. Thời gian
+render tối đa 120 giây.
+
+Các giới hạn cấu trúc: 100 tài liệu, 100 hàng bảng/lịch, 8 cột, 50 nhãn biểu đồ, 6 chuỗi
 số liệu. Có biểu đồ cột, đường và tròn; Word/Google Docs chứa hình biểu đồ và
 bảng lịch chỉnh sửa được. Biểu đồ không phải biểu đồ Sheets liên kết trực tiếp.
 

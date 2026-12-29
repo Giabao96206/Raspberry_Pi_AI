@@ -23,7 +23,8 @@ function setLiveCameraStatus(message) {
 function clearLiveCamera() {
   elements.liveCameraImage.hidden = true;
   elements.liveCameraImage.removeAttribute("src");
-  if (liveCameraUrl) URL.revokeObjectURL(liveCameraUrl);
+  elements.liveCameraImage.onerror = null;
+  elements.liveCameraImage.onload = null;
   liveCameraUrl = undefined;
 }
 
@@ -31,36 +32,22 @@ function shouldShowLiveCamera() {
   return !document.hidden && ["mapping", "navigating", "motion_sequence", "blocked"].includes(snapshot.status?.mode);
 }
 
-async function refreshLiveCamera() {
-  let delay = 200;
-  try {
-    if (!shouldShowLiveCamera()) {
-      if (liveCameraUrl) clearLiveCamera();
-      setLiveCameraStatus("Chờ xe chạy");
-      delay = 500;
-      return;
-    }
-    const response = await fetch("/api/robot/live-camera", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!response.ok) throw new Error("Camera frame unavailable");
-    const frame = await response.blob();
-    if (!shouldShowLiveCamera()) return;
-    const nextUrl = URL.createObjectURL(frame);
-    const previous = liveCameraUrl;
-    liveCameraUrl = nextUrl;
-    elements.liveCameraImage.src = nextUrl;
+function refreshLiveCamera() {
+  if (!shouldShowLiveCamera()) {
+    if (liveCameraUrl) clearLiveCamera();
+    setLiveCameraStatus("Chờ xe chạy");
+  } else if (!liveCameraUrl) {
+    liveCameraUrl = '/api/robot/live-camera-stream?t=' + Date.now();
+    elements.liveCameraImage.onload = () => setLiveCameraStatus("Trực tiếp");
+    elements.liveCameraImage.onerror = () => {
+      clearLiveCamera();
+      setLiveCameraStatus("Chờ khung hình mới");
+    };
+    elements.liveCameraImage.src = liveCameraUrl;
     elements.liveCameraImage.hidden = false;
-    if (previous) URL.revokeObjectURL(previous);
-    setLiveCameraStatus("Trực tiếp");
-  } catch {
-    clearLiveCamera();
-    setLiveCameraStatus("Chờ khung hình mới");
-    delay = 500;
-  } finally {
-    setTimeout(refreshLiveCamera, delay);
+    setLiveCameraStatus("Đang kết nối camera…");
   }
+  setTimeout(refreshLiveCamera, 500);
 }
 
 function resizeCanvas() {

@@ -45,6 +45,7 @@ class SharedCamera:
         self.owned = None
         self.subscribed = False
         self.last_version = None
+        self.decoder_ready = False
         self.started_wall = 0
         self.log = None
         self.host = os.getenv("WHISPLAY_CAMERA_DAEMON_HOST", "127.0.0.1")
@@ -91,31 +92,40 @@ class SharedCamera:
         self.request("start_stream")
         self.subscribed = True
 
-    def read(self):
-        import cv2
-        import numpy as np
-
+    def read_jpeg(self):
         try:
             stat = self.path.stat()
             version = (stat.st_mtime_ns, stat.st_ino)
-            # Never infer from a frozen file left behind by an old camera run.
             if (version == self.last_version or stat.st_mtime < self.started_wall or
                     time.time() - stat.st_mtime > 0.7):
                 return None
             raw = self.path.read_bytes()
-            bgr = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if bgr is None:
-                return None
             self.last_version = version
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            if rgb.shape[1] > 480:
-                rgb = cv2.resize(rgb, (480, round(rgb.shape[0] * 480 / rgb.shape[1])))
-            if self.mirror:
-                rgb = cv2.flip(rgb, 1)
             captured = time.monotonic() - max(0, time.time() - stat.st_mtime)
-            return rgb, captured
+            return raw, captured
         except OSError:
             return None
+
+    def decode(self, raw):
+        import cv2
+        import numpy as np
+        if not self.decoder_ready:
+            cv2.setNumThreads(1)  # Leave cores for capture, MediaPipe and the bot.
+            self.decoder_ready = True
+        bgr = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if bgr is None:
+            return None
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        if rgb.shape[1] > 320:
+            rgb = cv2.resize(rgb, (320, round(rgb.shape[0] * 320 / rgb.shape[1])))
+        return cv2.flip(rgb, 1) if self.mirror else rgb
+
+    def read(self):
+        frame = self.read_jpeg()
+        if frame is None:
+            return None
+        rgb = self.decode(frame[0])
+        return (rgb, frame[1]) if rgb is not None else None
 
     def close(self):
         if self.subscribed:

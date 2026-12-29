@@ -367,7 +367,6 @@ function animateScroll(timestamp) {
 
 let ws = null;
 let reconnectTimer = null;
-let cameraTimer = null;
 
 function formatMs(ms) {
   const totalSec = Math.floor(ms / 1000);
@@ -446,7 +445,7 @@ function applyState(data) {
   dim.style.opacity = dimOpacity.toFixed(2);
 
   if (data.camera_mode) {
-    imageLayer.style.display = "flex";
+    imageLayer.style.display = "none";
     startCameraFeed();
     return;
   }
@@ -463,16 +462,14 @@ function applyState(data) {
 }
 
 function startCameraFeed() {
-  if (cameraTimer) return;
-  cameraTimer = setInterval(() => {
-    imageDisplay.src = `/camera?ts=${Date.now()}`;
-  }, 200);
+  window.viraCameraActive = true;
+  window.dispatchEvent(new CustomEvent('vira-camera-state', {detail:{active:true}}));
 }
 
 function stopCameraFeed() {
-  if (!cameraTimer) return;
-  clearInterval(cameraTimer);
-  cameraTimer = null;
+  if (!window.viraCameraActive) return;
+  window.viraCameraActive = false;
+  window.dispatchEvent(new CustomEvent('vira-camera-state', {detail:{active:false}}));
 }
 
 function connectWebSocket() {
@@ -654,8 +651,8 @@ async function startWebAudioRecording() {
         const payload = new Uint8Array(1 + buf.byteLength);
         payload[0] = FRAME_AUDIO;
         payload.set(new Uint8Array(buf), 1);
-        ws.send(payload);
-      });
+        if (ws?.readyState === WebSocket.OPEN && (isCapture || ws.bufferedAmount <= 256 * 1024)) ws.send(payload);
+      }).catch(() => {}).finally(() => { if (!isCapture) webCamEncoding = false; });
       pendingAudioChunkSends.push(sendTask);
       sendTask.finally(() => {
         pendingAudioChunkSends = pendingAudioChunkSends.filter(
@@ -906,7 +903,7 @@ async function startWebCameraStream() {
     webCamVideo.srcObject = webCamStream;
     await webCamVideo.play().catch(() => {});
     updateCamIndicator(true);
-    webCamSendTimer = setInterval(() => sendWebCameraFrameInternal(false), 200);
+    webCamSendTimer = setInterval(() => sendWebCameraFrameInternal(false), 1000 / 30);
   } catch (e) {
     console.error("[WebCamera] getUserMedia (video) failed:", e);
     webCamStream = null;
@@ -923,8 +920,11 @@ function sendWebCameraCapture() {
   sendWebCameraFrameInternal(true);
 }
 
+let webCamEncoding = false;
 function sendWebCameraFrameInternal(isCapture) {
   if (!webCamVideo || !webCamCanvas || !ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!isCapture && (webCamEncoding || ws.bufferedAmount > 256 * 1024)) return;
+  if (!isCapture) webCamEncoding = true;
   const w = webCamVideo.videoWidth || 640;
   const h = webCamVideo.videoHeight || 480;
   webCamCanvas.width = w;
@@ -934,14 +934,14 @@ function sendWebCameraFrameInternal(isCapture) {
   const quality = isCapture ? 0.95 : 0.75;
   webCamCanvas.toBlob(
     (blob) => {
-      if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!blob || !ws || ws.readyState !== WebSocket.OPEN) { if (!isCapture) webCamEncoding = false; return; }
       blob.arrayBuffer().then((buf) => {
         const prefixByte = isCapture ? FRAME_CAM_CAPTURE : FRAME_CAM_LIVE;
         const payload = new Uint8Array(1 + buf.byteLength);
         payload[0] = prefixByte;
         payload.set(new Uint8Array(buf), 1);
-        ws.send(payload);
-      });
+        if (ws?.readyState === WebSocket.OPEN && (isCapture || ws.bufferedAmount <= 256 * 1024)) ws.send(payload);
+      }).catch(() => {}).finally(() => { if (!isCapture) webCamEncoding = false; });
     },
     "image/jpeg",
     quality,

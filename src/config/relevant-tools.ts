@@ -24,15 +24,18 @@ export const toolCategories = [...Object.keys(groups), "extensions"];
 export function toolCategory(name: string): string {
   return Object.entries(groups).find(([, g]) => g.names.test(name))?.[0] || "extensions";
 }
+export function toolInCategory(name: string, category: string): boolean {
+  return toolCategory(name) === category || (category === "camera" && ["getDeviceFeatures", "controlDeviceFeature"].includes(name));
+}
 export function relevantToolNames(tools: Array<Pick<LLMTool,"function">>, query: string, previous = ""): Set<string> {
   const current = fold(query);
   const followup = query.length < 100 && /^(co\b|khong\b|ok\b|duoc\b|uh\b|gui\b|mo\b|doi\b|tiep\b|lam\b|cai do|no\b|den do)/.test(current);
   const text = current + (followup ? " " + fold(previous) : "");
   const selected = new Set(Object.entries(groups).filter(([, g]) => g.intent.test(text)).map(([k])=>k));
-  return new Set(tools.filter(t => selected.has(toolCategory(t.function.name)) || t.function.name === "endConversation").map(t=>t.function.name));
+  return new Set(tools.filter(t => [...selected].some(category => toolInCategory(t.function.name, category)) || t.function.name === "endConversation").map(t=>t.function.name));
 }
 export const discoverTools: LLMTool = { type:"function", function:{
   name:"discoverBotTools",
-  description:"Nạp công cụ khi chưa có công cụ phù hợp; phải tra trước khi nói không có khả năng. Nhóm: simulation (mô phỏng động trên web), mail (Gmail), zalo, web (tìm/đọc trang và đính kèm), memory (ký ức USB đầy đủ), documents (tài liệu), games (camera bàn tay), travel (lộ trình), reminders (nhắc việc), remote (PC/file), motion (bánh xe/robot), environment (nhiệt độ/áp suất), media (nhạc/âm lượng), camera (chụp/nhận diện), images (tạo ảnh), device (phần cứng/OLED/hệ thống), generated (tạo tính năng), extensions (plugin khác). Chỉ nạp định nghĩa, không thực hiện hành động.",
+  description:"Nạp công cụ khi chưa có công cụ phù hợp; phải tra trước khi nói không có khả năng. Nhóm: simulation (mô phỏng động trên web), mail (Gmail), zalo, web (tìm/đọc trang và đính kèm), memory (ký ức USB đầy đủ), documents (tài liệu), games (camera bàn tay), travel (lộ trình), reminders (nhắc việc), remote (PC/file), motion (bánh xe/robot), environment (nhiệt độ/áp suất), media (nhạc/âm lượng), camera (mở/tắt xem trực tiếp, chụp/nhận diện), images (tạo ảnh), device (phần cứng/OLED/hệ thống), generated (tạo tính năng), extensions (plugin khác). Chỉ nạp định nghĩa, không thực hiện hành động.",
   parameters:{type:"object",properties:{category:{type:"string",description:"Nhóm cần dùng",enum:toolCategories}},required:["category"]},
 },func:async()=>""};

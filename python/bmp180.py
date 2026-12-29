@@ -9,6 +9,12 @@ import struct
 import time
 from contextlib import contextmanager
 
+try:
+    from .i2c_retry import retry_i2c
+except ImportError:
+    from i2c_retry import retry_i2c
+
+
 
 def cdiv(a, b):
     if not b:
@@ -103,9 +109,12 @@ def main():
         raise ValueError('Invalid configured I2C bus')
     oss = int(os.getenv('BMP180_OVERSAMPLING', '3'))
     from smbus2 import SMBus
-    with bus_lock(bus_number):
-        with SMBus(bus_number) as bus:
-            result = BMP180(bus, oss=oss).read()
+    def measure():
+        # Retry the entire conversion so calibration and sample cannot mix.
+        with bus_lock(bus_number):
+            with SMBus(bus_number) as bus:
+                return BMP180(bus, oss=oss).read()
+    result = retry_i2c(measure)
     print(json.dumps({'ok': True, **result}), flush=True)
 
 

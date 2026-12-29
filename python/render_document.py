@@ -123,9 +123,7 @@ def render(spec, output):
 
 if __name__ == '__main__':
     try:
-        raw = sys.stdin.buffer.read(60001)
-        if len(raw) > 60000:
-            raise ValueError('Document data too large')
+        raw = sys.stdin.buffer.read()
         render(json.loads(raw), Path(sys.argv[1]))
         print(json.dumps({'ok': True}))
     except ImportError:

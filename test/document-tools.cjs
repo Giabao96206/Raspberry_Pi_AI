@@ -37,6 +37,17 @@ test('edits can retrieve the prior structured content and explicitly export it t
   const exported = await run('exportGoogleDocument', { document_id: meta.id });
   assert.match(exported, /docs.google.com/); assert.deepEqual(published, [meta.id]);
 });
+test('long tool content is accepted and malformed JSON is reported separately without rendering', async () => {
+  const longSpec = { title: 'Nội dung dài', paragraphs: ['Tiếng Việt "đầy đủ".\n'.repeat(5000)] };
+  assert(Buffer.byteLength(JSON.stringify(longSpec)) > 60000);
+  assert.match(await run('createDocument', { spec_json: JSON.stringify(longSpec) }), /^\[success\]/);
+  assert.deepEqual(rendered.at(-1), longSpec);
+  const counts = [rendered.length, shown.length];
+  const failed = await run('createDocument', { spec_json: '{"title":"Chưa đóng' });
+  assert.match(failed, /^\[error\].*sai định dạng/);
+  assert.match(failed, /không tự rút ngắn/);
+  assert.deepEqual([rendered.length, shown.length], counts);
+});
 test('stale turns cannot render, publish or display anything', async () => {
   current = false;
   const counts = [rendered.length, published.length, shown.length];

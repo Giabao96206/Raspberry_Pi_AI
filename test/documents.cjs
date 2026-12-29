@@ -63,3 +63,25 @@ test('canceled renders leave no incomplete artifacts and generic tables retain U
   const meta = await store.create({ title: 'Ghi chú mẫu', table: { headers: ['Môn', 'Ghi chú'], rows: [['Vật lý', 'Ôn tập\nBài 1 & bài 2']] } });
   assert.equal((await store.spec(meta.id)).table.rows[0][1], 'Ôn tập\nBài 1 & bài 2');
 });
+
+test('long Vietnamese documents survive validation, storage, rendering and download without truncation', { timeout: 150000 }, async () => {
+  const input = {
+    title: 'Tài liệu dài',
+    paragraphs: Array.from({ length: 45 }, (_, i) => `Đoạn ${i}: ${'Giải thích đầy đủ: "trích dẫn", đường dẫn \\ và xuống dòng.\n'.repeat(65)}Kết thúc đoạn ${i}.`),
+    notes: Array.from({ length: 22 }, (_, i) => `Ghi chú ${i}: ${'Nội dung chi tiết. '.repeat(80)}Kết thúc ghi chú.`),
+  };
+  assert(Buffer.byteLength(JSON.stringify(input)) > 60000);
+  assert(input.paragraphs[0].length > 3000);
+  const meta = await store.create(input);
+  assert.deepEqual(await store.spec(meta.id), input);
+  const word = await store.artifact(meta.id, 'document.docx');
+  const download = path.join(root, 'long-download.docx');
+  fs.writeFileSync(download, word.body);
+  const actual = JSON.parse(execFileSync('python3', ['-c', `
+import json,sys
+from docx import Document
+d=Document(sys.argv[1])
+print(json.dumps([p.text for p in d.paragraphs], ensure_ascii=False))
+`, download], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  assert.deepEqual(actual, [input.title, ...input.paragraphs, 'Ghi chú', ...input.notes]);
+});

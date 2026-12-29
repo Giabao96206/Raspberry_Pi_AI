@@ -1,6 +1,6 @@
 process.env.MEMORY_ARCHIVE_DIR='';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {relevantToolNames,toolCategory,toolCategories}=require('../dist/config/relevant-tools');
+const {relevantToolNames,toolCategory,toolInCategory,toolCategories}=require('../dist/config/relevant-tools');
 const {recentRequestContext}=require('../dist/cloud-api/request-context');
 const tool=name=>({type:'function',function:{name,description:'test',parameters:{}}});
 const tools=['readGmail','prepareGmailDraft','handArcade','travelMap','web_search','readWebsite','searchConversationArchive','runRobotMotion','writeRemoteFile','thirdPartyPlugin','endConversation'].map(tool);
@@ -18,4 +18,14 @@ test('request window preserves complete calls/results and current input without 
  assert.equal(small.filter(m=>m.role==='user').length,2);assert(!JSON.stringify(small).includes('question 7'));assert(JSON.stringify(small).includes('full result 9'));assert.equal(JSON.stringify(messages),original);
  const large=[...messages,{role:'user',content:'latest'.repeat(10000)}];assert.equal(recentRequestContext(large,4,100)[1].content,large.at(-1).content,'Never silently truncate the active request');
  assert.deepEqual(recentRequestContext(messages,4,1).filter(m=>m.role==='tool').map(m=>m.tool_call_id),['c9']);
+});
+
+test('camera preview requests load executable device controls without unrelated families',()=>{
+ const candidates=['describeImage','getDeviceFeatures','controlDeviceFeature','createDeviceTask','readGmail','runRobotMotion'].map(tool);
+ for(const query of ['Mở camera lên','Bật camera cho tôi','Tắt camera','Đóng camera']){
+  const names=relevantToolNames(candidates,query);
+  assert(names.has('getDeviceFeatures'),query); assert(names.has('controlDeviceFeature'),query);
+  assert(!names.has('readGmail'));assert(!names.has('runRobotMotion'));assert(!names.has('createDeviceTask'));
+ }
+ assert(toolInCategory('controlDeviceFeature','camera'),'Deferred camera discovery also loads preview control');
 });
